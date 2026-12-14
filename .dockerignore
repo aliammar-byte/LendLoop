@@ -1,0 +1,7 @@
+node_modules
+.next
+.git
+.env*
+coverage
+n8n_data
+*.log

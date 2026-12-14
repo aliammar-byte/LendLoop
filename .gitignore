@@ -1,0 +1,13 @@
+node_modules/
+.next/
+coverage/
+.env
+.env.local
+.env.*.local
+!.env.example
+.vercel/
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+convex/.env.local

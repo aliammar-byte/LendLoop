@@ -1,0 +1,31 @@
+{
+  "name": "LendLoop - Automation Error Handler",
+  "id": "lendloop-error-handler",
+  "active": false,
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all" },
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Workflow Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-240, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const event = $input.first().json;\nconst summary = { workflow: event.workflow?.name ?? 'unknown', executionId: event.execution?.id ?? 'unknown', error: event.execution?.error?.message ?? event.trigger?.error?.message ?? 'Unknown workflow failure' };\nconsole.error('LendLoop automation failure', JSON.stringify(summary));\nreturn [{ json: summary }];"
+      },
+      "id": "log-error",
+      "name": "Log Visible Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    }
+  ],
+  "connections": {
+    "Workflow Error": { "main": [[{ "node": "Log Visible Failure", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {},
+  "tags": []
+}

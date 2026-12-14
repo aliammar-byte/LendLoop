@@ -1,0 +1,46 @@
+{
+  "name": "lendloop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A neighborhood tool-lending board with secure automated workflows.",
+  "author": "Ali Ammar <ali.ammar.dev.tech@gmail.com>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --coverage",
+    "test:watch": "vitest",
+    "validate:workflows": "node scripts/validate-workflows.mjs",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run validate:workflows && npm run build",
+    "prepare": "husky"
+  },
+  "dependencies": {
+    "@clerk/nextjs": "7.15.0",
+    "convex": "1.51.2",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "convex-test": "^0.0.76",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.1",
+    "husky": "9.1.7",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

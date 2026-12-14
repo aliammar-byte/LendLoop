@@ -1,0 +1,78 @@
+{
+  "name": "LendLoop - Request Notification",
+  "id": "lendloop-request-notification",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloop-error-handler",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "request-webhook",
+      "name": "Request Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [-600, 0],
+      "webhookId": "lendloop-request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst incoming = $input.first().json;\nconst headers = incoming.headers ?? {};\nconst body = incoming.body ?? {};\nconst timestamp = String(headers['x-lendloop-timestamp'] ?? '');\nconst signature = String(headers['x-lendloop-signature'] ?? '');\nconst timestampNumber = Number(timestamp);\nif (!Number.isSafeInteger(timestampNumber) || Math.abs(Date.now() - timestampNumber) > 300000) {\n  throw new Error('Rejected stale automation request');\n}\nconst rawBody = JSON.stringify(body);\nconst message = `${timestamp}.POST./webhook/lendloop-request.${rawBody}`;\nconst expected = crypto.createHmac('sha256', $env.AUTOMATION_HMAC_SECRET).update(message).digest('hex');\nconst suppliedBuffer = Buffer.from(signature, 'hex');\nconst expectedBuffer = Buffer.from(expected, 'hex');\nif (suppliedBuffer.length !== expectedBuffer.length || !crypto.timingSafeEqual(suppliedBuffer, expectedBuffer)) {\n  throw new Error('Rejected invalid automation signature');\n}\nreturn [{ json: body }];"
+      },
+      "id": "verify-signature",
+      "name": "Verify HMAC Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-360, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst state = $getWorkflowStaticData('global');\nstate.processed ??= {};\nconst cutoff = Date.now() - 7 * 86400000;\nfor (const [key, value] of Object.entries(state.processed)) {\n  if (Number(value) < cutoff) delete state.processed[key];\n}\nif (state.processed[data.idempotencyKey]) {\n  return [{ json: { accepted: true, duplicate: true } }];\n}\nconst safeLog = { eventType: data.eventType, recipientUserId: data.recipient.userId, toolName: data.tool.name, status: data.request.status };\nconsole.log('LendLoop notification', JSON.stringify(safeLog));\nstate.processed[data.idempotencyKey] = Date.now();\nreturn [{ json: { accepted: true, duplicate: false } }];"
+      },
+      "id": "mock-notification",
+      "name": "Send Logged Mock Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-100, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "respond",
+      "name": "Acknowledge Event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [160, 0]
+    }
+  ],
+  "connections": {
+    "Request Webhook": {
+      "main": [[{ "node": "Verify HMAC Signature", "type": "main", "index": 0 }]]
+    },
+    "Verify HMAC Signature": {
+      "main": [[{ "node": "Send Logged Mock Notification", "type": "main", "index": 0 }]]
+    },
+    "Send Logged Mock Notification": {
+      "main": [[{ "node": "Acknowledge Event", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {},
+  "tags": []
+}
