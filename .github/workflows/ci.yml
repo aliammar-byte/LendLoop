@@ -24,6 +24,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run validate:workflows
+      - run: docker compose --env-file .env.example config --quiet
       - run: npm run build
         env:
           NEXT_PUBLIC_CONVEX_URL: https://example.convex.cloud

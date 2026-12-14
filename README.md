@@ -170,7 +170,7 @@ npm run validate:workflows
 npm run build
 ```
 
-`npm run check` runs the same sequence when `.env.local` contains valid public Clerk and Convex values. Tests cover date overlap/range rules, input normalization, HMAC verification and freshness, and presentation helpers. CI runs formatting, ESLint, strict TypeScript, coverage, workflow validation, and a production build.
+`npm run check` runs the same sequence when `.env.local` contains valid public Clerk and Convex values. Tests cover date overlap/range rules, input normalization, HMAC verification and freshness, and presentation helpers. CI runs formatting, ESLint, strict TypeScript, coverage, workflow and Docker Compose validation, and a production build.
 
 ## Deployment
 
