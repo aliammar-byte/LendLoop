@@ -71,6 +71,7 @@ describe("Convex access control", () => {
         })
       ).page.find((tool) => tool._id === legacyId)?.location,
     ).toBeUndefined();
+    expect(await owner.query(api.tools.privateLocation, { toolId: legacyId })).toBeNull();
   });
   it("keeps owner data out of the public catalog", async () => {
     const t = convexTest(schema, modules);

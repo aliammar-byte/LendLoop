@@ -6,6 +6,7 @@ import { api } from "../../../convex/_generated/api";
 import { formatDate, formatRelativeDate } from "@/lib/labels";
 import { mutationErrorMessage } from "@/lib/mutationError";
 import type { CurrentUser, Loan } from "./types";
+import { PickupLocation } from "./PickupLocation";
 
 export function LoanList({
   current,
@@ -125,6 +126,7 @@ function LoanCard({
           Automation: {latestActivity.detail} · {formatRelativeDate(latestActivity.occurredAt)}
         </p>
       ) : null}
+      {loan.status === "approved" ? <PickupLocation toolId={loan.toolId} /> : null}
       <p className="form-error" aria-live="polite">
         {error}
       </p>

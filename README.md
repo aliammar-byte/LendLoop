@@ -11,6 +11,8 @@ Useful tools often sit unused while nearby neighbors buy the same equipment for 
 - Public, real-time list of available tool names and categories with no owner details.
 - Clerk authentication with an opt-in protected dashboard.
 - Create, edit, and remove owned listings with category, condition, description, and an approximate neighborhood.
+- Optionally pin a pickup point with a draggable map marker, manual coordinates, or browser geolocation.
+- Owners and approved borrowers can open, copy, or share private pickup directions through Google or Apple Maps.
 - Date-range borrowing, collision-safe approvals, declines, and returns.
 - Tool availability reflects active and overdue unreturned loans; a future reservation remains available until its start date.
 - Dashboard summaries, search, sorting, URL-backed category filters, and dedicated listing and request views.
@@ -34,6 +36,7 @@ Useful tools often sit unused while nearby neighbors buy the same equipment for 
 | TypeScript     |   6.0.3 | Newest release supported by the pinned Next.js toolchain; strict checks protect backend contracts.              |
 | Clerk          |  7.15.0 | Maintained authentication platform with a supported Convex JWT integration.                                     |
 | Convex         |  1.51.2 | Reactive database and transactional TypeScript functions make authorization and date collision checks cohesive. |
+| Leaflet        |   1.9.4 | Interactive OpenStreetMap maps without an API key or paid map service.                                          |
 | n8n            | 2.50.11 | Optional self-hostable workflow engine retained for existing integrations.                                      |
 | Vitest         |   5.1.2 | Fast TypeScript-native unit testing with V8 coverage.                                                           |
 | Docker Compose |      v2 | Reproducible optional n8n runtime with encrypted persisted credentials.                                         |
@@ -46,6 +49,7 @@ PostgreSQL plus a Node API would offer more infrastructure control, but it adds 
 flowchart LR
   Browser[Next.js App Router] -->|Clerk session| Clerk[Clerk]
   Browser -->|JWT queries and mutations| Convex[Convex functions and data]
+  Browser -->|tiles when an authorized map opens| OSM[OpenStreetMap tile service]
   Clerk -->|JWT issuer and claims| Convex
   Convex -->|scheduled request action| Native[Native Convex delivery]
   Convex -->|daily cron and atomic claim| Native
@@ -60,6 +64,8 @@ flowchart LR
 Convex mutations enforce all ownership and role checks. A request approval and its overlap check run in one serializable mutation. Listing removal is a soft delete so loan and audit history remain intact. The public catalog, signed-in catalog, admin users, and admin loan history use indexed cursor pages capped at 20 source rows. Category and tool-name search run in Convex indexes; sorting applies to loaded cards. Approved reservation windows are stored on each tool and updated in the same transaction as approval or return, so catalog pages do not query loans per tool. Two one-time scheduled mutations invalidate an open catalog when an approved reservation starts or becomes overdue. Existing listings without a reservation snapshot use one bounded indexed compatibility read until backfilled. Native automation uses scheduled actions, a daily cron, and atomic delivery claims. Existing development deployments with an n8n webhook retain n8n mode unless `AUTOMATION_PROVIDER=convex` is set. The optional signed n8n boundary is documented in [ADR 0001](docs/adr/0001-signed-automation-boundary.md).
 
 The old catalog and admin-user query names remain available as bounded 20-item arrays during deployment. The updated UI calls their new paginated `*Page` counterparts. The old dashboard admin history also remains bounded to its latest 20 loans until the updated UI is deployed. This allows the Convex update, backfill, and Vercel update to run in that order without breaking the currently deployed client.
+
+Private pickup pins are stored with a listing but omitted from public and authenticated catalog responses. `tools.privateLocation` reads the pin only for the owner or a borrower with a currently approved, unreturned request; an administrator role alone gives no pin access. Listing edits validate finite latitude and longitude within geographic bounds. Opening a pin loads a client-only Leaflet map and OpenStreetMap tiles on demand. The map provider sees ordinary tile request data, including the tile area and IP address. Google and Apple Maps receive coordinates only when a person follows those links. The browser asks for geolocation permission only when the user presses the location button. No map API key or environment variable is required.
 
 ## Prerequisites
 
@@ -186,11 +192,12 @@ Routes:
 - Convex functions derive identity from verified Clerk JWTs; client-supplied owner IDs and roles are never trusted.
 - Admin membership is checked against Clerk subject IDs in a server-only Convex environment variable on each protected request, so removing an ID revokes privileges without waiting for account sync. It does not use editable profile metadata or email.
 - Public queries return only `_id`, name, and category. Notification payloads contain only recipient routing, tool name, dates, and status.
+- Private pickup coordinates never enter catalog or automation payloads. A dedicated Convex query checks owner or approved-borrower access on every read and revokes borrower access after return.
 - Cross-system messages use HMAC-SHA-256 over timestamp, method, path, and exact body. Receivers reject requests older than 5 minutes.
 - Reminder and notification effects have deterministic idempotency keys. Atomic claims block duplicate reminder delivery, and duplicate write-backs do not insert activity.
 - Workflow exports contain no credentials. n8n reads secrets from its environment and encrypts persisted settings with a distinct key.
 - User text is normalized and length-limited at the Convex boundary. Enumerations and IDs use Convex validators.
-- Security headers disable framing, MIME sniffing, sensitive browser permissions, and permissive referrer behavior.
+- Security headers disable framing, MIME sniffing, camera and microphone access, and permissive referrer behavior. Geolocation is restricted to this origin and requested only after a user clicks the location button.
 - Removed listings are retained as soft-deleted records to preserve loan history and audit context.
 - The reservation snapshot contains loan IDs and dates only on the server; catalog responses do not expose it.
 
@@ -321,6 +328,7 @@ LendLoop/
 - Public pages may contain fewer than 20 visible tools when reserved listings occupy part of a source page; use **Load more tools** to continue. Name search uses Convex text search, so it matches indexed terms rather than arbitrary substrings or descriptions. Catalog sorting applies to loaded pages only.
 - Borrower/lender request history remains an indexed per-user complete read; it should be paginated before individual accounts accumulate large histories. Reservation snapshots grow with future approved loans, so unusually long reservation histories need a size policy. Production Convex usage and browser layouts still require live verification.
 - Unexpected page-query failures show a retry screen without exposing backend error details.
+- Pickup maps depend on OpenStreetMap tile availability and its public tile usage policy; a dedicated tile provider or self-hosted tiles would be needed if traffic grows. Native share requires browser support; copyable links remain available. Exact pins are visible to approved borrowers until the loan is marked returned, so lenders should choose a safe handoff point.
 
 ## License & Author
 

@@ -29,6 +29,11 @@ export default function PrivacyPage() {
           lender, requested dates, status, and return date when marked returned. Automation activity
           stores notification and reminder status, timing, and idempotency information.
         </p>
+        <p>
+          A lender may optionally save a pickup pin with coordinates and a short label. Browser
+          geolocation is requested only after choosing the location button; permission can be
+          denied.
+        </p>
       </section>
       <section>
         <h2>How information is used and shown</h2>
@@ -39,6 +44,11 @@ export default function PrivacyPage() {
           approximate neighborhoods, and lender names. People involved in a loan can see the other
           party&apos;s name and request details. Administrators can view users and all loans to
           manage the board.
+        </p>
+        <p>
+          Exact pickup pins are shown only to the listing owner and borrowers with an approved,
+          unreturned request. Access ends when the request is returned. Administrators do not gain
+          pin access merely from their role. Public and member catalog responses omit coordinates.
         </p>
         <p>
           Clerk processes sign-in and session information. Convex stores the app records described
@@ -56,17 +66,23 @@ export default function PrivacyPage() {
           listing description. Coordinate any handoff directly with the other person using a method
           you both consider appropriate.
         </p>
+        <p>
+          Opening a map loads tiles from OpenStreetMap, which receives ordinary web request data
+          such as an IP address and the viewed tile area. Choosing Google Maps, Apple Maps, or Share
+          Location sends the coordinates to the selected service or recipient. Avoid pinning a home
+          address unless you are comfortable sharing it with an approved borrower.
+        </p>
       </section>
       <section>
         <h2>Retention and deletion</h2>
         <p>
-          Removing a listing hides it from the board but retains its record so related loan and
-          activity history remains understandable. The app currently has no automatic account
-          deletion or fixed retention period for user, loan, and activity records. Deleting a Clerk
-          account does not by itself erase related Convex records. To ask about access, correction,
-          or deletion, contact support. Requests may require identity verification and review of
-          records needed for existing loans or operational history. Provider logs or backups may
-          have separate retention periods.
+          Removing a listing hides it from the board but retains its record, including any saved
+          pickup pin, so related loan and activity history remains understandable. The app currently
+          has no automatic account deletion or fixed retention period for user, loan, and activity
+          records. Deleting a Clerk account does not by itself erase related Convex records. To ask
+          about access, correction, or deletion, contact support. Requests may require identity
+          verification and review of records needed for existing loans or operational history.
+          Provider logs or backups may have separate retention periods.
         </p>
       </section>
       <section>

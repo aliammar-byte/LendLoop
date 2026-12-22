@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { AuthNavigation } from "@/components/AuthNavigation";
 import { ConvexClientProvider } from "./ConvexClientProvider";
 import "./globals.css";
+import "leaflet/dist/leaflet.css";
 
 export const metadata: Metadata = {
   title: { default: "LendLoop", template: "%s · LendLoop" },

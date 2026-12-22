@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, usePaginatedQuery } from "convex/react";
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { mutationErrorMessage } from "@/lib/mutationError";
 import Link from "next/link";
@@ -9,6 +9,9 @@ import { useEffect, useRef, useState, useTransition, type FormEvent } from "reac
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { categoryLabel, conditionLabel } from "@/lib/labels";
+import { validCoordinates, type PickupPin } from "@/lib/pickupLocation";
+import { PickupLocation } from "./PickupLocation";
+import dynamic from "next/dynamic";
 import type { CurrentUser, Tool } from "./types";
 
 const CATEGORIES = [
@@ -22,6 +25,10 @@ const CATEGORIES = [
 ] as const;
 type ToolCategory = Exclude<(typeof CATEGORIES)[number], "all">;
 type ToolCondition = "like-new" | "good" | "fair";
+const LocationMap = dynamic(() => import("./LocationMap"), {
+  ssr: false,
+  loading: () => <p role="status">Loading map…</p>,
+});
 
 export function ToolBoard({ current, mode }: { current: CurrentUser; mode: "all" | "mine" }) {
   const params = useSearchParams();
@@ -231,6 +238,7 @@ function ToolCard({
       <p className="tool-condition">{conditionLabel(tool.condition)} condition</p>
       <p className="tool-description">{tool.description}</p>
       {tool.location ? <p className="tool-condition">Near {tool.location}</p> : null}
+      {ownsTool && tool.hasPickupPin ? <PickupLocation toolId={tool._id} /> : null}
       <p className="owner-line">
         Shared by {ownsTool ? "you" : (tool.owner?.name ?? "a neighbor")}
         {tool.owner?.trustedLender ? <span className="trusted-badge">Trusted Lender</span> : null}
@@ -282,11 +290,60 @@ function ToolForm({
   onDone: () => void;
   onCancel: () => void;
 }) {
+  const storedPin = useQuery(api.tools.privateLocation, tool ? { toolId: tool._id } : "skip");
+  if (tool && storedPin === undefined) return <p role="status">Loading listing location…</p>;
+  return (
+    <ReadyToolForm tool={tool} onDone={onDone} onCancel={onCancel} initialPin={storedPin ?? null} />
+  );
+}
+
+function ReadyToolForm({
+  tool,
+  onDone,
+  onCancel,
+  initialPin,
+}: {
+  tool: Tool | null;
+  onDone: () => void;
+  onCancel: () => void;
+  initialPin: PickupPin | null;
+}) {
   const create = useMutation(api.tools.create);
   const update = useMutation(api.tools.update);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
   const submitting = useRef(false);
+  const [pinEnabled, setPinEnabled] = useState(Boolean(initialPin));
+  const [pin, setPin] = useState<PickupPin | null>(initialPin);
+  const [latitude, setLatitude] = useState(initialPin ? String(initialPin.latitude) : "");
+  const [longitude, setLongitude] = useState(initialPin ? String(initialPin.longitude) : "");
+  const [label, setLabel] = useState(initialPin?.label ?? "");
+  const [pinMessage, setPinMessage] = useState("");
+
+  function setCoordinates(next: PickupPin) {
+    setPin(next);
+    setLatitude(String(next.latitude));
+    setLongitude(String(next.longitude));
+    setPinMessage("");
+  }
+
+  function useCurrentLocation() {
+    if (!navigator.geolocation) {
+      setPinMessage("This browser cannot provide your location. Enter coordinates manually.");
+      return;
+    }
+    setPinMessage("Requesting location permission…");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => setCoordinates({ latitude: coords.latitude, longitude: coords.longitude }),
+      (failure) =>
+        setPinMessage(
+          failure.code === 1
+            ? "Location permission was denied. Enter coordinates or choose a point on the map."
+            : "Your location is unavailable. Enter coordinates or choose a point on the map.",
+        ),
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    );
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -295,12 +352,22 @@ function ToolForm({
     setError("");
     const form = event.currentTarget;
     const data = new FormData(form);
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+    if (pinEnabled && (!latitude.trim() || !longitude.trim() || !validCoordinates(lat, lng))) {
+      setError("Enter valid latitude and longitude, or choose a point on the map.");
+      submitting.current = false;
+      return;
+    }
     const input = {
       name: String(data.get("name")),
       category: String(data.get("category")) as ToolCategory,
       condition: String(data.get("condition")) as ToolCondition,
       description: String(data.get("description")),
       location: String(data.get("location")),
+      pickupPin: pinEnabled
+        ? { latitude: lat, longitude: lng, label: label.trim() || undefined }
+        : null,
     };
     startTransition(async () => {
       try {
@@ -309,8 +376,16 @@ function ToolForm({
         form.reset();
         onDone();
       } catch (caught) {
-        if (process.env.NODE_ENV === "development")
-          console.error("Tool listing save failed", caught);
+        if (process.env.NODE_ENV === "development") {
+          const code =
+            caught instanceof ConvexError &&
+            typeof caught.data === "object" &&
+            caught.data !== null &&
+            "code" in caught.data
+              ? caught.data.code
+              : "UNKNOWN";
+          console.error("Tool listing save failed", code);
+        }
         setError(toolSaveMessage(caught));
       } finally {
         submitting.current = false;
@@ -363,6 +438,87 @@ function ToolForm({
         autoComplete="address-level3"
         placeholder="e.g. North Park"
       />
+      <fieldset className="pin-fields">
+        <legend>Optional pickup pin</legend>
+        <label className="pin-toggle">
+          <input
+            type="checkbox"
+            checked={pinEnabled}
+            onChange={(event) => setPinEnabled(event.target.checked)}
+          />
+          Pin Location
+        </label>
+        {pinEnabled ? (
+          <>
+            <p className="tool-condition">
+              Only you and approved borrowers can view this exact location. Use a safe meeting
+              point.
+            </p>
+            <div className="form-row">
+              <div>
+                <label htmlFor="pin-latitude">Latitude</label>
+                <input
+                  id="pin-latitude"
+                  type="number"
+                  step="any"
+                  min="-90"
+                  max="90"
+                  value={latitude}
+                  onChange={(event) => {
+                    setLatitude(event.target.value);
+                    setPin(null);
+                  }}
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="pin-longitude">Longitude</label>
+                <input
+                  id="pin-longitude"
+                  type="number"
+                  step="any"
+                  min="-180"
+                  max="180"
+                  value={longitude}
+                  onChange={(event) => {
+                    setLongitude(event.target.value);
+                    setPin(null);
+                  }}
+                  required
+                />
+              </div>
+            </div>
+            <label htmlFor="pin-label">Pickup location label (optional)</label>
+            <input
+              id="pin-label"
+              value={label}
+              maxLength={100}
+              onChange={(event) => setLabel(event.target.value)}
+              placeholder="e.g. Community center entrance"
+            />
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={useCurrentLocation}
+            >
+              Use my current location
+            </button>
+            <p role="status">{pinMessage}</p>
+            <p className="tool-condition">Click the map or drag its marker to adjust the pin.</p>
+            <LocationMap
+              pin={
+                pin ??
+                (validCoordinates(Number(latitude), Number(longitude)) &&
+                latitude.trim() &&
+                longitude.trim()
+                  ? { latitude: Number(latitude), longitude: Number(longitude) }
+                  : { latitude: 0, longitude: 0 })
+              }
+              onChange={setCoordinates}
+            />
+          </>
+        ) : null}
+      </fieldset>
       <label htmlFor="tool-description">Short Description</label>
       <textarea
         id="tool-description"

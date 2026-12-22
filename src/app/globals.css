@@ -1087,3 +1087,60 @@ tbody tr:last-child td {
     animation-iteration-count: 1 !important;
   }
 }
+.pin-fields {
+  border: 1px solid var(--border, #d8ded4);
+  border-radius: 16px;
+  padding: 1rem;
+  margin: 1rem 0;
+}
+
+.pin-fields legend {
+  font-weight: 700;
+  padding: 0 0.35rem;
+}
+.pin-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.pin-toggle input {
+  width: auto;
+}
+.location-map {
+  height: clamp(220px, 34vw, 320px);
+  width: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #e6e9e1;
+}
+.location-marker span {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: #1f6b4f;
+  box-shadow: 0 1px 6px #0006;
+}
+.pickup-location {
+  margin-top: 0.8rem;
+}
+.pickup-location-details {
+  margin-top: 0.8rem;
+  max-width: 100%;
+}
+.location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.7rem 0;
+}
+.location-actions a {
+  color: #1f6b4f;
+  text-decoration: underline;
+}
+.location-link {
+  width: 100%;
+  min-width: 0;
+}

@@ -16,7 +16,28 @@ const toolFields = {
   condition: conditionValidator,
   description: v.string(),
   location: v.string(),
+  pickupPin: v.optional(
+    v.union(
+      v.null(),
+      v.object({ latitude: v.number(), longitude: v.number(), label: v.optional(v.string()) }),
+    ),
+  ),
 };
+
+function validatedPin(
+  pin: { latitude: number; longitude: number; label?: string } | null | undefined,
+) {
+  if (pin == null) return undefined;
+  if (!Number.isFinite(pin.latitude) || pin.latitude < -90 || pin.latitude > 90)
+    fail("INVALID_INPUT", "Latitude must be between -90 and 90.");
+  if (!Number.isFinite(pin.longitude) || pin.longitude < -180 || pin.longitude > 180)
+    fail("INVALID_INPUT", "Longitude must be between -180 and 180.");
+  return {
+    latitude: pin.latitude,
+    longitude: pin.longitude,
+    label: pin.label ? cleanText(pin.label, "Pickup label", 2, 100) : undefined,
+  };
+}
 
 async function publicCatalogPage(ctx: QueryCtx, paginationOpts: PaginationOptions) {
   const now = Date.now();
@@ -119,6 +140,7 @@ async function authenticatedCatalogPage(ctx: QueryCtx, args: CatalogArgs) {
         condition: tool.condition,
         description: tool.description,
         location: tool.location,
+        hasPickupPin: Boolean(tool.pickupPin),
         availability: toolAvailability(tool, legacy, now),
         owner: owner
           ? { _id: owner._id, name: owner.name, trustedLender: owner.trustedLender }
@@ -161,6 +183,7 @@ export const create = mutation({
       condition: args.condition,
       description: cleanText(args.description, "Description", 10, 500),
       location: cleanText(args.location, "Neighborhood", 2, 80),
+      pickupPin: validatedPin(args.pickupPin),
       approvedReservations: [],
       createdAt: now,
       updatedAt: now,
@@ -233,8 +256,28 @@ export const update = mutation({
       condition: args.condition,
       description: cleanText(args.description, "Description", 10, 500),
       location: cleanText(args.location, "Neighborhood", 2, 80),
+      ...(args.pickupPin !== undefined ? { pickupPin: validatedPin(args.pickupPin) } : {}),
       updatedAt: Date.now(),
     });
+  },
+});
+
+export const privateLocation = query({
+  args: { toolId: v.id("tools") },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    const tool = await ctx.db.get(args.toolId);
+    if (!tool || tool.deletedAt) fail("NOT_FOUND", "Listing not found.");
+    if (tool.ownerId !== user._id) {
+      const approved = await ctx.db
+        .query("loanRequests")
+        .withIndex("by_tool_status_borrower", (query) =>
+          query.eq("toolId", tool._id).eq("status", "approved").eq("borrowerId", user._id),
+        )
+        .first();
+      if (!approved) fail("FORBIDDEN", "Pickup location is available after approval.");
+    }
+    return tool.pickupPin ?? null;
   },
 });
 

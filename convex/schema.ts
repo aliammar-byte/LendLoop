@@ -42,6 +42,9 @@ const schema = defineSchema({
     condition: conditionValidator,
     description: v.string(),
     location: v.optional(v.string()),
+    pickupPin: v.optional(
+      v.object({ latitude: v.number(), longitude: v.number(), label: v.optional(v.string()) }),
+    ),
     createdAt: v.number(),
     updatedAt: v.number(),
     deletedAt: v.optional(v.number()),

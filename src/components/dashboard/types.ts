@@ -17,6 +17,7 @@ export interface Tool {
   condition: string;
   description: string;
   location?: string;
+  hasPickupPin: boolean;
   availability: "available" | "reserved" | "overdue";
   owner: { _id: Id<"users">; name: string; trustedLender: boolean } | null;
 }
