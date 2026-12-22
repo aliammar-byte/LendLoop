@@ -40,6 +40,23 @@ http.route({
 });
 
 http.route({
+  path: "/automation/reminders/claim",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const body = await request.text();
+    if (!(await authenticate(request, body))) return json({ error: "Unauthorized" }, 401);
+    let input: unknown;
+    try {
+      input = JSON.parse(body);
+    } catch {
+      return json({ error: "Invalid JSON" }, 400);
+    }
+    if (!isReminderClaimInput(input)) return json({ error: "Invalid claim payload" }, 400);
+    return json(await ctx.runMutation(internal.automation.claimReminder, input));
+  }),
+});
+
+http.route({
   path: "/automation/reminders",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
@@ -53,21 +70,44 @@ http.route({
     }
     if (!isReminderInput(input)) return json({ error: "Invalid reminder payload" }, 400);
     const result = await ctx.runMutation(internal.automation.recordReminder, input);
-    return json(result, result.created ? 201 : 200);
+    return json(result, result.status === "failed" ? 502 : 200);
   }),
 });
 
-function isReminderInput(
-  input: unknown,
-): input is { loanId: string; idempotencyKey: string; detail: string } {
+function isReminderInput(input: unknown): input is {
+  loanId: string;
+  idempotencyKey: string;
+  attemptId: string;
+  deliveryStatus: "sent" | "failed";
+  detail: string;
+} {
   if (!input || typeof input !== "object") return false;
   const value = input as Record<string, unknown>;
   return (
     typeof value.loanId === "string" &&
     typeof value.idempotencyKey === "string" &&
     value.idempotencyKey.length <= 200 &&
+    typeof value.attemptId === "string" &&
+    value.attemptId.length > 0 &&
+    value.attemptId.length <= 100 &&
+    (value.deliveryStatus === "sent" || value.deliveryStatus === "failed") &&
     typeof value.detail === "string" &&
     value.detail.length <= 200
+  );
+}
+
+function isReminderClaimInput(
+  input: unknown,
+): input is { loanId: string; idempotencyKey: string; attemptId: string } {
+  if (!input || typeof input !== "object") return false;
+  const value = input as Record<string, unknown>;
+  return (
+    typeof value.loanId === "string" &&
+    typeof value.idempotencyKey === "string" &&
+    value.idempotencyKey.length <= 200 &&
+    typeof value.attemptId === "string" &&
+    value.attemptId.length > 0 &&
+    value.attemptId.length <= 100
   );
 }
 

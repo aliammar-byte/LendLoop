@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { categoryLabel, conditionLabel } from "@/lib/labels";
@@ -33,11 +34,33 @@ export function ToolBoard({
   const params = useSearchParams();
   const selectedCategory = params.get("category") ?? "all";
   const [editing, setEditing] = useState<Tool | null>(null);
-  const shownTools = (tools ?? []).filter(
-    (tool) =>
-      (mode === "all" || tool.ownerId === current._id) &&
-      (selectedCategory === "all" || tool.category === selectedCategory),
-  );
+  const [formOpen, setFormOpen] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("newest");
+  function closeForm() {
+    setFormOpen(false);
+    setEditing(null);
+  }
+  const shownTools = (tools ?? [])
+    .filter(
+      (tool) =>
+        (mode === "all" || tool.ownerId === current._id) &&
+        (selectedCategory === "all" || tool.category === selectedCategory) &&
+        `${tool.name} ${tool.description} ${tool.location ?? ""}`
+          .toLocaleLowerCase()
+          .includes(search.trim().toLocaleLowerCase()),
+    )
+    .sort((left, right) => {
+      if (sort === "name") return left.name.localeCompare(right.name);
+      if (sort === "category")
+        return left.category.localeCompare(right.category) || left.name.localeCompare(right.name);
+      if (sort === "availability")
+        return (
+          left.availability.localeCompare(right.availability) || left.name.localeCompare(right.name)
+        );
+      return right._creationTime - left._creationTime;
+    });
 
   return (
     <section className="dashboard-content" aria-labelledby="tool-board-heading">
@@ -46,12 +69,53 @@ export function ToolBoard({
           <p className="eyebrow">{mode === "mine" ? "Your Shared Gear" : "Browse the Board"}</p>
           <h2 id="tool-board-heading">{mode === "mine" ? "My Listings" : "All Tools"}</h2>
         </div>
-        <details className="form-disclosure" open={editing !== null}>
+        {notice ? (
+          <div className="toast-notice" role="status">
+            <span>{notice}</span>
+            <button type="button" aria-label="Dismiss notification" onClick={() => setNotice("")}>
+              ×
+            </button>
+          </div>
+        ) : null}
+        <details
+          className="form-disclosure"
+          open={formOpen}
+          onToggle={(event) => setFormOpen(event.currentTarget.open)}
+        >
           <summary className="button button-primary">
             {editing ? "Edit Listing" : "List a Tool"}
           </summary>
-          <ToolForm tool={editing} onDone={() => setEditing(null)} />
+          <ToolForm
+            key={editing?._id ?? "new"}
+            tool={editing}
+            onCancel={closeForm}
+            onDone={() => {
+              setNotice(editing ? "Listing updated." : "Tool published successfully.");
+              closeForm();
+            }}
+          />
         </details>
+      </div>
+
+      <div className="catalog-controls">
+        <label className="search-field">
+          <span className="visually-hidden">Search tools</span>
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search tools or neighborhoods"
+          />
+        </label>
+        <label className="sort-field">
+          <span>Sort by</span>
+          <select value={sort} onChange={(event) => setSort(event.target.value)}>
+            <option value="newest">Newest</option>
+            <option value="name">Name</option>
+            <option value="category">Category</option>
+            <option value="availability">Availability</option>
+          </select>
+        </label>
       </div>
 
       <div className="filter-row" aria-label="Filter tools by category">
@@ -74,15 +138,34 @@ export function ToolBoard({
         })}
       </div>
 
-      {tools === undefined ? <p className="state-message">Loading tools…</p> : null}
+      {tools === undefined ? (
+        <div className="skeleton-grid" aria-label="Loading tools">
+          <span className="skeleton-card" />
+          <span className="skeleton-card" />
+          <span className="skeleton-card" />
+        </div>
+      ) : null}
       {tools !== undefined && shownTools.length === 0 ? (
         <p className="state-message">
-          {mode === "mine" ? "You haven’t listed a tool yet." : "No tools match this category."}
+          {search
+            ? "No tools match your search. Try another term."
+            : mode === "mine"
+              ? "You haven’t listed a tool yet. Share one to get started."
+              : "No tools match this category. Try another filter."}
         </p>
       ) : null}
       <ul className="tool-grid dashboard-tool-grid" aria-live="polite">
         {shownTools.map((tool) => (
-          <ToolCard current={current} key={tool._id} tool={tool} onEdit={() => setEditing(tool)} />
+          <ToolCard
+            current={current}
+            key={tool._id}
+            tool={tool}
+            onEdit={() => {
+              setNotice("");
+              setEditing(tool);
+              setFormOpen(true);
+            }}
+          />
         ))}
       </ul>
     </section>
@@ -126,6 +209,7 @@ function ToolCard({
       <h3>{tool.name}</h3>
       <p className="tool-condition">{conditionLabel(tool.condition)} condition</p>
       <p className="tool-description">{tool.description}</p>
+      {tool.location ? <p className="tool-condition">Near {tool.location}</p> : null}
       <p className="owner-line">
         Shared by {ownsTool ? "you" : (tool.owner?.name ?? "a neighbor")}
         {tool.owner?.trustedLender ? <span className="trusted-badge">Trusted Lender</span> : null}
@@ -145,6 +229,8 @@ function ToolCard({
               {pending ? "Removing…" : "Remove"}
             </button>
           </>
+        ) : tool.availability === "overdue" ? (
+          <p className="tool-condition">Unavailable until returned.</p>
         ) : (
           <RequestForm toolId={tool._id} available={tool.availability === "available"} />
         )}
@@ -166,14 +252,25 @@ function ToolCard({
   );
 }
 
-function ToolForm({ tool, onDone }: { tool: Tool | null; onDone: () => void }) {
+function ToolForm({
+  tool,
+  onDone,
+  onCancel,
+}: {
+  tool: Tool | null;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
   const create = useMutation(api.tools.create);
   const update = useMutation(api.tools.update);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
+  const submitting = useRef(false);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setError("");
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -182,6 +279,7 @@ function ToolForm({ tool, onDone }: { tool: Tool | null; onDone: () => void }) {
       category: String(data.get("category")) as ToolCategory,
       condition: String(data.get("condition")) as ToolCondition,
       description: String(data.get("description")),
+      location: String(data.get("location")),
     };
     startTransition(async () => {
       try {
@@ -190,7 +288,11 @@ function ToolForm({ tool, onDone }: { tool: Tool | null; onDone: () => void }) {
         form.reset();
         onDone();
       } catch (caught) {
-        setError(messageFrom(caught));
+        if (process.env.NODE_ENV === "development")
+          console.error("Tool listing save failed", caught);
+        setError(toolSaveMessage(caught));
+      } finally {
+        submitting.current = false;
       }
     });
   }
@@ -229,6 +331,17 @@ function ToolForm({ tool, onDone }: { tool: Tool | null; onDone: () => void }) {
           </select>
         </div>
       </div>
+      <label htmlFor="tool-location">Approximate Neighborhood</label>
+      <input
+        id="tool-location"
+        name="location"
+        defaultValue={tool?.location ?? ""}
+        minLength={2}
+        maxLength={80}
+        required
+        autoComplete="address-level3"
+        placeholder="e.g. North Park"
+      />
       <label htmlFor="tool-description">Short Description</label>
       <textarea
         id="tool-description"
@@ -245,6 +358,14 @@ function ToolForm({ tool, onDone }: { tool: Tool | null; onDone: () => void }) {
       </p>
       <button className="button button-primary" type="submit" disabled={pending}>
         {pending ? "Saving…" : tool ? "Save Listing" : "Publish Listing"}
+      </button>
+      <button
+        className="button button-secondary"
+        type="button"
+        onClick={onCancel}
+        disabled={pending}
+      >
+        Cancel
       </button>
     </form>
   );
@@ -300,4 +421,15 @@ function messageFrom(error: unknown): string {
   return error instanceof Error
     ? error.message.replace(/^.*Uncaught ConvexError:\s*/, "")
     : "Something went wrong. Try again.";
+}
+
+function toolSaveMessage(error: unknown): string {
+  if (error instanceof ConvexError && typeof error.data === "object" && error.data !== null) {
+    const data = error.data as { code?: unknown; message?: unknown };
+    if (data.code === "INVALID_INPUT" && typeof data.message === "string") return data.message;
+    if (data.code === "FORBIDDEN") return "You can only edit your own listings.";
+    if (data.code === "UNAUTHENTICATED") return "Please sign in and try again.";
+    if (data.code === "NOT_FOUND") return "This listing is no longer available. Refresh the page.";
+  }
+  return "Could not save the listing. Please refresh the page and try again.";
 }

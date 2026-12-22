@@ -15,7 +15,13 @@ export function PublicTools() {
   const tools = useQuery(api.tools.listPublicAvailable) as PublicTool[] | undefined;
 
   if (tools === undefined) {
-    return <p className="state-message">Loading available tools…</p>;
+    return (
+      <div className="skeleton-grid" aria-label="Loading available tools">
+        <span className="skeleton-card" />
+        <span className="skeleton-card" />
+        <span className="skeleton-card" />
+      </div>
+    );
   }
   if (tools.length === 0) {
     return (

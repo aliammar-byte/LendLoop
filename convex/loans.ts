@@ -4,6 +4,7 @@ import { mutation, query } from "./_generated/server";
 import { requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { rangesOverlap, validateDateRange } from "./lib/validation";
+import { isOverdueUnreturned } from "./lib/availability";
 
 export const request = mutation({
   args: { toolId: v.id("tools"), startDate: v.number(), endDate: v.number() },
@@ -17,6 +18,12 @@ export const request = mutation({
       .query("loanRequests")
       .withIndex("by_tool", (queryBuilder) => queryBuilder.eq("toolId", tool._id))
       .collect();
+    if (existing.some((loan) => isOverdueUnreturned(loan, Date.now()))) {
+      fail(
+        "CONFLICT",
+        "This tool has an overdue loan and cannot be borrowed until it is returned.",
+      );
+    }
     if (
       existing.some(
         (loan) =>
@@ -74,6 +81,9 @@ export const respond = mutation({
         .query("loanRequests")
         .withIndex("by_tool", (queryBuilder) => queryBuilder.eq("toolId", loan.toolId))
         .collect();
+      if (loans.some((other) => other._id !== loan._id && isOverdueUnreturned(other, Date.now()))) {
+        fail("CONFLICT", "Return the overdue loan before approving another request.");
+      }
       if (
         loans.some(
           (other) =>
@@ -165,6 +175,7 @@ export const dashboard = query({
         ]);
         return {
           ...loan,
+          isOverdue: isOverdueUnreturned(loan, Date.now()),
           toolName: tool?.name ?? "Removed listing",
           borrowerName: borrower?.name ?? "Unknown borrower",
           lenderName: lender?.name ?? "Unknown lender",

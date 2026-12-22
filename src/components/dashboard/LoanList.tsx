@@ -23,10 +23,17 @@ export function LoanList({
           <h2 id="loan-list-heading">{kind === "mine" ? "My Requests" : "Incoming Requests"}</h2>
         </div>
       </div>
-      {loans === undefined ? <p className="state-message">Loading requests…</p> : null}
+      {loans === undefined ? (
+        <div className="skeleton-list" aria-label="Loading requests">
+          <span className="skeleton-card" />
+          <span className="skeleton-card" />
+        </div>
+      ) : null}
       {loans?.length === 0 ? (
         <p className="state-message">
-          {kind === "mine" ? "You haven’t requested a tool yet." : "No incoming requests yet."}
+          {kind === "mine"
+            ? "No requests yet. Browse the board to find something useful."
+            : "No incoming requests yet. New requests will appear here."}
         </p>
       ) : null}
       <ul className="loan-list" aria-live="polite">
@@ -69,7 +76,9 @@ function LoanCard({
     <li className="loan-card">
       <div className="loan-main">
         <div>
-          <span className={`status status-${loan.status}`}>{loan.status}</span>
+          <span className={`status status-${loan.isOverdue ? "overdue" : loan.status}`}>
+            {loan.isOverdue ? "overdue" : loan.status}
+          </span>
           <h3>{loan.toolName}</h3>
           <p>
             {formatDate(loan.startDate)} – {formatDate(loan.endDate)}

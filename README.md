@@ -4,20 +4,24 @@ LendLoop is a neighborhood tool-lending board for people who want to borrow what
 
 ## Problem & Solution
 
-Useful tools often sit unused while nearby neighbors buy the same equipment for a single job. LendLoop provides a privacy-conscious public catalog, a signed-in lending workflow, role-based moderation, and reliable n8n automation for request updates and overdue reminders. Convex remains the source of truth; n8n receives only the fields required to deliver each notification.
+Useful tools often sit unused while nearby neighbors buy the same equipment for a single job. LendLoop provides a privacy-conscious public catalog, a signed-in lending workflow, role-based moderation, and reliable notification and reminder automation. Convex remains the source of truth; optional n8n workflows receive only the fields required to deliver each notification.
 
 ## Features
 
 - Public, real-time list of available tool names and categories with no owner details.
 - Clerk authentication with an opt-in protected dashboard.
-- Create, edit, and remove owned listings with category, condition, and description.
+- Create, edit, and remove owned listings with category, condition, description, and an approximate neighborhood.
 - Date-range borrowing, collision-safe approvals, declines, and returns.
-- URL-backed category filters and dashboard views for listings, requests, and incoming requests.
+- Tool availability reflects active and overdue unreturned loans; a future reservation remains available until its start date.
+- Dashboard summaries, search, sorting, URL-backed category filters, and dedicated listing and request views.
+- Approved loans remain unavailable until returned, including after their end date; future reservations become unavailable when they start.
 - Convex-enforced user/admin authorization on every protected function.
 - Admin listing removal, complete loan visibility, and Trusted Lender management.
-- Signed request notifications and scheduled overdue reminders in exported n8n workflows.
-- Idempotent automation write-backs, 3-attempt retries, visible failure workflow, and recent loan activity.
+- Native Convex request notifications and daily overdue reminders, with optional signed n8n workflows.
+- Claim-before-delivery, idempotent activity, bounded retries for confirmed failures, and recent loan activity.
 - Accessible keyboard navigation, clear focus states, responsive layouts, reduced-motion support, and semantic forms.
+- Loading skeletons, actionable empty states, and publication confirmation notices.
+- Public privacy policy and terms pages linked from every page footer.
 
 ## Tech Stack
 
@@ -28,9 +32,9 @@ Useful tools often sit unused while nearby neighbors buy the same equipment for 
 | TypeScript     |   6.0.3 | Newest release supported by the pinned Next.js toolchain; strict checks protect backend contracts.              |
 | Clerk          |  7.15.0 | Maintained authentication platform with a supported Convex JWT integration.                                     |
 | Convex         |  1.51.2 | Reactive database and transactional TypeScript functions make authorization and date collision checks cohesive. |
-| n8n            | 2.50.11 | Popular self-hostable workflow engine with schedules, webhooks, retries, and portable JSON exports.             |
+| n8n            | 2.50.11 | Optional self-hostable workflow engine retained for existing integrations.                                      |
 | Vitest         |   5.1.2 | Fast TypeScript-native unit testing with V8 coverage.                                                           |
-| Docker Compose |      v2 | Reproducible n8n runtime with encrypted persisted credentials.                                                  |
+| Docker Compose |      v2 | Reproducible optional n8n runtime with encrypted persisted credentials.                                         |
 
 PostgreSQL plus a Node API would offer more infrastructure control, but it adds migrations, websocket plumbing, and deployment surface that do not improve this assignment. Temporal would provide stronger long-running workflow guarantees than n8n, but it does not satisfy the required automation stack and is excessive for two short workflows.
 
@@ -41,25 +45,26 @@ flowchart LR
   Browser[Next.js App Router] -->|Clerk session| Clerk[Clerk]
   Browser -->|JWT queries and mutations| Convex[Convex functions and data]
   Clerk -->|JWT issuer and claims| Convex
-  Convex -->|HMAC signed event| RequestFlow[n8n request workflow]
-  Schedule[n8n daily schedule] -->|HMAC signed GET| Convex
-  Schedule -->|mock reminder| Borrower[Borrower notification]
-  Schedule -->|HMAC signed idempotent POST| Convex
-  RequestFlow -->|logged mock notification| Recipient[Lender or borrower]
+  Convex -->|scheduled request action| Native[Native Convex delivery]
+  Convex -->|daily cron and atomic claim| Native
+  Native -->|mock or Resend| Recipient[Lender or borrower]
+  Convex -. optional HMAC event .-> RequestFlow[n8n request workflow]
+  Schedule[n8n daily schedule] -. optional signed claim .-> Convex
+  RequestFlow -. optional email .-> Recipient
   RequestFlow -. terminal error .-> ErrorFlow[n8n error workflow]
   Schedule -. terminal error .-> ErrorFlow
 ```
 
-Convex mutations enforce all ownership and role checks. A request approval and its overlap check run in one serializable mutation. Listing removal is a soft delete so loan and audit history remain intact. The signed automation boundary is documented in [ADR 0001](docs/adr/0001-signed-automation-boundary.md).
+Convex mutations enforce all ownership and role checks. A request approval and its overlap check run in one serializable mutation. Listing removal is a soft delete so loan and audit history remain intact. Native automation uses scheduled actions, a daily cron, and atomic delivery claims. Existing development deployments with an n8n webhook retain n8n mode unless `AUTOMATION_PROVIDER=convex` is set. The optional signed n8n boundary is documented in [ADR 0001](docs/adr/0001-signed-automation-boundary.md).
 
 ## Prerequisites
 
 - Node.js 22.16.0
 - npm 10.9.2
-- Docker Desktop 4.x with Docker Compose v2 (for local n8n)
+- Docker Desktop 4.x with Docker Compose v2 (only for optional local n8n)
 - A Clerk application with the Convex integration enabled
 - A Convex account and development deployment
-- A public HTTPS tunnel when a hosted Convex action must call local n8n (Cloudflare Tunnel or ngrok)
+- A public HTTPS tunnel only when a hosted Convex action must call optional laptop-hosted n8n
 
 ## Getting Started
 
@@ -103,49 +108,69 @@ Open `http://localhost:5678`, create the local owner account, and import these f
 2. `n8n/workflows/request-notification.json`
 3. `n8n/workflows/overdue-reminders.json`
 
-Activate the error handler first, then the two primary workflows. Local n8n must be reachable at the public HTTPS URL configured in `N8N_REQUEST_WEBHOOK_URL`; the daily workflow can call the hosted `CONVEX_SITE_URL` directly. The Compose service binds n8n to loopback only, persists encrypted state in a named volume, and enables only the `crypto` built-in required by the signature nodes.
+Activate the error handler first, then the two primary workflows. Set a Resend API key and verified `EMAIL_FROM` before activation; workflow runs fail visibly when delivery is not configured. Local n8n must be reachable at the public HTTPS URL configured in `N8N_REQUEST_WEBHOOK_URL`; the daily workflow can call the hosted `CONVEX_SITE_URL` directly. The Compose service binds n8n to loopback only, persists encrypted state in a named volume, and enables only the `crypto` built-in required by the signature nodes.
+
+### Update an existing overdue workflow
+
+1. Deploy the matching Convex functions with `npx convex dev --once` against the intended development deployment. This adds the signed claim endpoint without deleting loan or activity data.
+2. In n8n, open the **existing** “LendLoop - Daily Overdue Reminders” workflow. Record its workflow ID from the editor URL, pause its schedule, and export its current JSON as a backup.
+3. In that same editor, select and remove the old canvas nodes, then use the editor's **Workflow → Import JSON** menu to load `n8n/workflows/overdue-reminders.json`. Confirm the editor URL still has the original workflow ID and there is one schedule trigger. Do not import through the workflow list, which would create another workflow.
+4. Save and publish the existing workflow, then reactivate its schedule. Confirm only the original workflow is active and inspect its next execution and Convex activity before leaving it unattended.
+
+The claim is atomic per existing `overdue:<loanId>:<UTC day>` key. Only a granted claim sends an email. The email provider receives the same idempotency key. A confirmed HTTP delivery failure is recorded as `failed` and can be claimed on a later run; a claimed event with an unknown outcome remains blocked for manual reconciliation. Reconcile an ambiguous claim against the provider's delivery log before retrying. A missing borrower email also leaves a visible failed execution requiring manual resolution.
 
 ## Configuration
 
 Copy `.env.example` to `.env.local`. Never commit the populated file.
 
-| Variable                            | Runtime      | Purpose                                          | Example                                            | Required |
-| ----------------------------------- | ------------ | ------------------------------------------------ | -------------------------------------------------- | -------- |
-| `NEXT_PUBLIC_CONVEX_URL`            | Next.js      | Convex client deployment URL                     | `https://calm-otter-123.convex.cloud`              | Yes      |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Next.js      | Public Clerk browser key                         | `pk_test_...`                                      | Yes      |
-| `CLERK_SECRET_KEY`                  | Next.js      | Clerk server credential                          | `sk_test_...`                                      | Yes      |
-| `CLERK_JWT_ISSUER_DOMAIN`           | Convex       | Trusted Clerk JWT issuer                         | `https://calm-otter.clerk.accounts.dev`            | Yes      |
-| `ADMIN_USER_IDS`                    | Convex       | Comma-separated Clerk subjects promoted to admin | `user_2abc...`                                     | No       |
-| `N8N_REQUEST_WEBHOOK_URL`           | Convex       | Production webhook for request events            | `https://n8n.example.com/webhook/lendloop-request` | Yes      |
-| `AUTOMATION_HMAC_SECRET`            | Convex + n8n | Shared HMAC key, minimum 32 random bytes         | generated secret                                   | Yes      |
-| `N8N_ENCRYPTION_KEY`                | n8n          | Encrypts stored n8n credentials                  | distinct generated key                             | Yes      |
-| `N8N_HOST`                          | n8n          | n8n host name                                    | `localhost`                                        | Yes      |
-| `N8N_PROTOCOL`                      | n8n          | External protocol                                | `http`                                             | Yes      |
-| `WEBHOOK_URL`                       | n8n          | Base URL used to register webhooks               | `https://n8n.example.com/`                         | Yes      |
-| `CONVEX_SITE_URL`                   | n8n          | Convex HTTP Actions origin                       | `https://calm-otter-123.convex.site`               | Yes      |
-| `GENERIC_TIMEZONE`                  | n8n          | Daily schedule timezone                          | `Asia/Karachi`                                     | Yes      |
+| Variable                            | Runtime      | Purpose                                          | Example                                            | Required    |
+| ----------------------------------- | ------------ | ------------------------------------------------ | -------------------------------------------------- | ----------- |
+| `NEXT_PUBLIC_CONVEX_URL`            | Next.js      | Convex client deployment URL                     | `https://calm-otter-123.convex.cloud`              | Yes         |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Next.js      | Public Clerk browser key                         | `pk_test_...`                                      | Yes         |
+| `NEXT_PUBLIC_CLERK_PROXY_URL`       | Next.js      | Clerk Frontend API proxy on the production site  | `https://lendloop-community.vercel.app/__clerk`    | Production  |
+| `CLERK_SECRET_KEY`                  | Next.js      | Clerk server credential                          | `sk_test_...`                                      | Yes         |
+| `SUPPORT_EMAIL`                     | Next.js      | Contact shown on public privacy and terms pages  | `pheonix666999@gmail.com`                          | No          |
+| `CLERK_JWT_ISSUER_DOMAIN`           | Convex       | Frontend API URL of the existing Clerk instance  | Copy from Clerk Convex integration                 | Yes         |
+| `ADMIN_USER_IDS`                    | Convex       | Comma-separated Clerk subjects promoted to admin | `user_2abc...`                                     | No          |
+| `AUTOMATION_PROVIDER`               | Convex       | `convex` or `n8n`; existing webhook implies n8n  | `convex`                                           | No          |
+| `EMAIL_DELIVERY_MODE`               | Convex       | `mock` or `resend`; mock is explicitly logged    | `mock`                                             | No          |
+| `RESEND_API_KEY`                    | Convex + n8n | Transactional email API bearer key               | `re_...`                                           | Resend only |
+| `EMAIL_FROM`                        | Convex + n8n | Verified sender address                          | `LendLoop <notifications@example.com>`             | Resend only |
+| `N8N_REQUEST_WEBHOOK_URL`           | Convex       | Optional n8n request webhook                     | `https://n8n.example.com/webhook/lendloop-request` | n8n only    |
+| `AUTOMATION_HMAC_SECRET`            | Convex + n8n | Shared HMAC key, minimum 32 random bytes         | generated secret                                   | n8n only    |
+| `N8N_ENCRYPTION_KEY`                | n8n          | Encrypts stored n8n credentials                  | distinct generated key                             | n8n only    |
+| `N8N_HOST`                          | n8n          | n8n host name                                    | `localhost`                                        | n8n only    |
+| `N8N_PROTOCOL`                      | n8n          | External protocol                                | `http`                                             | n8n only    |
+| `WEBHOOK_URL`                       | n8n          | Base URL used to register webhooks               | `https://n8n.example.com/`                         | n8n only    |
+| `CONVEX_SITE_URL`                   | n8n          | Convex HTTP Actions origin                       | `https://calm-otter-123.convex.site`               | n8n only    |
+| `GENERIC_TIMEZONE`                  | n8n          | Daily schedule timezone                          | `Asia/Karachi`                                     | n8n only    |
+| `N8N_DOMAIN`                        | n8n host     | Permanent HTTPS hostname                         | `n8n.example.com`                                  | Production  |
+| `POSTGRES_PASSWORD`                 | n8n host     | Private PostgreSQL password                      | distinct generated password                        | Production  |
 
 Generate secrets locally with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Set Convex variables with `npx convex env set`; Convex does not read the Next.js `.env.local` file.
 
 ## Usage
 
 1. Visit `/` to see available tool names and categories.
+   The public `/privacy` and `/terms` pages are linked in the footer and require no account.
 2. Select **Sign In to Lend or Borrow** and authenticate through Clerk.
-3. Open **My Listings → List a Tool** to publish equipment.
+3. Open **My Listings → List a Tool** to publish equipment. Enter an approximate neighborhood, not a residential address. Successful publication closes the form and shows a confirmation; a failed submission keeps the entered values for correction.
 4. Open **All Tools**, choose **Request to Borrow**, and submit an inclusive date range of up to 30 days.
+   Use search, category filters, and sorting to find a listing.
 5. The owner handles it under **Incoming**. Approval is rejected if another approved loan overlaps.
 6. Either participant can mark an approved loan returned.
 7. Admins can remove any inactive listing and manage Trusted Lender status below the dashboard.
 
 Routes:
 
-| Route                   | Access    | Purpose                                     |
-| ----------------------- | --------- | ------------------------------------------- |
-| `/`                     | Public    | Privacy-minimized catalog and Clerk sign-in |
-| `/dashboard`            | Signed in | Tool, request, incoming, and admin views    |
-| `/api/health`           | Public    | Stateless web health check                  |
-| `/automation/overdue`   | HMAC only | Minimal overdue-loan feed for n8n           |
-| `/automation/reminders` | HMAC only | Idempotent reminder activity write-back     |
+| Route                         | Access    | Purpose                                     |
+| ----------------------------- | --------- | ------------------------------------------- |
+| `/`                           | Public    | Privacy-minimized catalog and Clerk sign-in |
+| `/dashboard`                  | Signed in | Tool, request, incoming, and admin views    |
+| `/api/health`                 | Public    | Stateless web health check                  |
+| `/automation/overdue`         | HMAC only | Minimal overdue-loan feed for n8n           |
+| `/automation/reminders/claim` | HMAC only | Atomic claim before reminder delivery       |
+| `/automation/reminders`       | HMAC only | Claimed reminder delivery result write-back |
 
 ## Security & Data Minimization
 
@@ -153,7 +178,7 @@ Routes:
 - Admin membership comes from Clerk subject IDs in a server-only Convex environment variable, not editable profile metadata or email.
 - Public queries return only `_id`, name, and category. Notification payloads contain only recipient routing, tool name, dates, and status.
 - Cross-system messages use HMAC-SHA-256 over timestamp, method, path, and exact body. Receivers reject requests older than 5 minutes.
-- Reminder and notification effects have deterministic idempotency keys. Duplicate write-backs return success without inserting activity.
+- Reminder and notification effects have deterministic idempotency keys. Atomic claims block duplicate reminder delivery, and duplicate write-backs do not insert activity.
 - Workflow exports contain no credentials. n8n reads secrets from its environment and encrypts persisted settings with a distinct key.
 - User text is normalized and length-limited at the Convex boundary. Enumerations and IDs use Convex validators.
 - Security headers disable framing, MIME sniffing, sensitive browser permissions, and permissive referrer behavior.
@@ -181,14 +206,59 @@ docker build -t lendloop-web:1.0.0 .
 docker run --rm -p 3000:3000 --env-file .env.local lendloop-web:1.0.0
 ```
 
-Deploy Convex with `npx convex deploy`, configure the production Clerk issuer and automation variables on that deployment, and use its `.convex.site` URL in n8n. Deploy the Next.js app to Vercel or any Node 22 container platform. Host n8n behind TLS with persistent storage, configure `WEBHOOK_URL` to its public origin, import the exports, and activate the error workflow before the primary flows.
+The native production path uses Vercel, Clerk, and Convex only. It requires no n8n host, Docker, tunnel, or HMAC secret. `EMAIL_DELIVERY_MODE=mock` records an explicitly labelled mock notification without sending email. Optional Resend delivery requires its API key and a verified sender. Native actions claim before delivery, and retry only confirmed provider failures with the same idempotency key; uncertain transport outcomes remain claimed for manual reconciliation.
 
-### Production Changes
+**Existing Clerk production instance:** Keep the instance configured for `lendloop-community.vercel.app`. [Clerk's Vercel migration guide](https://clerk.com/docs/guides/development/migrating/vercel) explicitly accepts a project's `*.vercel.app` address, while noting that features such as the Account Portal may not work on it. The Clerk Dashboard has supplied `https://lendloop-community.vercel.app/__clerk` as its production proxy URL and requires no DNS records for this setup. Set `NEXT_PUBLIC_CLERK_PROXY_URL` to that exact URL in Vercel Production. The `CLERK_JWT_ISSUER_DOMAIN` value is the separate **Frontend API URL** displayed by the same Clerk instance's Convex integration, never the `/__clerk` proxy URL. The app's proxy runs on the configured proxy hostname; localhost remains direct.
 
-- Run n8n in queue mode with PostgreSQL and Redis, multiple workers, encrypted backups, and a monitored dead-letter process.
-- Store replay/idempotency keys in durable Redis with TTLs instead of n8n workflow static data.
-- Deliver through a transactional email provider with verified domains, unsubscribe handling where applicable, and redacted structured logs.
-- Put n8n behind a reverse proxy/WAF, restrict the editor with SSO and MFA, rotate HMAC keys with overlap, and add per-user mutation rate limits.
+1. In the existing Clerk production instance, confirm the proxy URL `https://lendloop-community.vercel.app/__clerk`, activate its Convex integration, and configure allowed redirects for the same Vercel hostname. Copy its Frontend API URL and live keys. The built-in `frontendApiProxy` option handles proxy headers and forwarding, and `src/proxy.ts` includes the required `/__clerk/:path*` matcher. [Clerk proxy requirements](https://clerk.com/docs/guides/dashboard/dns-domains/proxy-fapi) and [Convex issuer requirements](https://docs.convex.dev/auth/clerk) describe the separate proxy and issuer values.
+2. Create a separate Convex production deployment. After reviewing the target, set the following production variables, substituting the actual Clerk Frontend API URL:
+
+   ```powershell
+   npx convex env set CLERK_JWT_ISSUER_DOMAIN "https://<production-clerk-frontend-api>" --prod
+   npx convex env set AUTOMATION_PROVIDER convex --prod
+   npx convex env set EMAIL_DELIVERY_MODE mock --prod
+   npx convex env get CLERK_JWT_ISSUER_DOMAIN --prod
+   # Optional: npx convex env set ADMIN_USER_IDS "user_..." --prod
+   ```
+
+   For live email, verify a sender with [Resend](https://resend.com/docs/dashboard/domains/introduction), then set these values before switching mode:
+
+   ```powershell
+   npx convex env set RESEND_API_KEY --prod
+   npx convex env set EMAIL_FROM "LendLoop <notifications@your-owned-domain>" --prod
+   npx convex env set EMAIL_DELIVERY_MODE resend --prod
+   ```
+
+   The `RESEND_API_KEY` command prompts for its value, keeping it out of shell history. Deploy backend code only after reviewing the target: `npx convex deploy`. The application uses Convex scheduled functions for request/status events and a daily UTC cron for overdue loans.
+
+3. In the Vercel **Production** environment, set `NEXT_PUBLIC_CONVEX_URL` to the production `.convex.cloud` URL, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the same existing Clerk production instance, and `NEXT_PUBLIC_CLERK_PROXY_URL` to `https://lendloop-community.vercel.app/__clerk`. The following CLI commands prompt for values so credentials are not stored in shell history:
+
+   ```powershell
+   vercel link
+   vercel env add NEXT_PUBLIC_CONVEX_URL --environment production
+   vercel env add NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY --environment production
+   vercel env add CLERK_SECRET_KEY --environment production --sensitive
+   vercel env add NEXT_PUBLIC_CLERK_PROXY_URL --environment production
+   ```
+
+   Do not put production proxy or keys in Development or Preview. After configuring both services, deploy in this order:
+
+   ```powershell
+   npx convex deploy
+   vercel deploy --prod
+   ```
+
+   Verify `/__clerk/v1/client`, sign-in, a protected dashboard load, one request, reminder activity, and `/api/health` over HTTPS.
+
+To retain n8n as the optional provider, set `AUTOMATION_PROVIDER=n8n`, `N8N_REQUEST_WEBHOOK_URL`, and `AUTOMATION_HMAC_SECRET` on that Convex deployment, plus the same HMAC secret on n8n. The daily native cron becomes a no-op in n8n mode. Existing development deployments with a webhook URL continue using n8n if `AUTOMATION_PROVIDER` is unset; their data and workflow IDs are unchanged. The exported n8n workflows and optional Compose files remain available for a separately hosted instance.
+
+No production deployment or email delivery is implied by a local build. Each service must be verified after credentials and domains are configured.
+
+### Further Hardening
+
+- If using optional n8n at scale, run it in queue mode with PostgreSQL and Redis, encrypted backups, and durable replay keys.
+- Add email bounce monitoring, unsubscribe handling where applicable, and redacted structured logs.
+- For optional n8n, restrict its editor and rotate HMAC keys with overlap; add per-user mutation rate limits.
 - Add Clerk organization or neighborhood membership, invitation verification, moderation reporting, and explicit retention/deletion policies.
 - Add OpenTelemetry traces, Convex/n8n alerting, uptime checks, Sentry, and dashboards for latency, workflow failures, and reminder delivery.
 - Add Playwright browser tests against isolated Clerk/Convex test tenants and restore-tested database backups.
@@ -200,7 +270,9 @@ LendLoop/
 ├── .github/workflows/ci.yml       # Lint, type, test, workflow, and build checks
 ├── convex/
 │   ├── lib/                       # Authorization, validation, and HMAC helpers
-│   ├── automation.ts              # Notification actions and reminder records
+│   ├── automation.ts              # Notification dispatch and optional n8n records
+│   ├── nativeAutomation.ts        # Native email delivery and atomic claims
+│   ├── crons.ts                    # Daily overdue scan
 │   ├── http.ts                    # Signed n8n HTTP boundary
 │   ├── loans.ts                   # Borrowing lifecycle and collision rules
 │   ├── schema.ts                  # Users, tools, loans, and activity data model
@@ -213,15 +285,18 @@ LendLoop/
 ├── src/components/                # Public catalog and authenticated dashboard UI
 ├── Dockerfile                     # Multi-stage, non-root Next.js image
 ├── docker-compose.yml             # Pinned local n8n service
-└── .env.example                   # Complete safe configuration template
+├── docker-compose.prod.yml        # Optional persistent HTTPS n8n host
+├── ops/Caddyfile                  # Reverse proxy and automatic TLS
+├── .env.example                   # Development configuration template
+└── .env.production.example        # Native production configuration template
 ```
 
 ## Roadmap & Known Limitations
 
-- “Available” means no currently active approved loan; future reservations remain requestable and are checked by exact date overlap on approval.
-- Notifications are intentionally logged mocks. The workflow boundary is ready for an email, Slack, or Discord node.
-- Local Convex runs in a hosted development deployment, so a public tunnel is needed for it to reach a laptop-hosted n8n webhook.
-- n8n static workflow data is suitable for this single-instance demonstration, not a horizontally scaled production deployment.
+- “Available” excludes any overdue unreturned loan; future reservations remain requestable and are checked by exact date overlap on approval.
+- Transactional email requires a verified sender and API key. Email provider delivery has not been live-tested without those credentials.
+- Optional laptop-hosted n8n needs a public tunnel for hosted Convex to reach its webhook; native production does not.
+- Production workflow idempotency uses provider keys and Convex atomic reminder claims. An ambiguous email result still needs provider-log reconciliation before retry.
 - The repository has unit tests but no authenticated end-to-end test tenant.
 
 ## License & Author

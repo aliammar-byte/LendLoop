@@ -1,7 +1,8 @@
-import { ClerkProvider, Show, SignInButton, UserButton } from "@clerk/nextjs";
+import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { AuthNavigation } from "@/components/AuthNavigation";
 import { ConvexClientProvider } from "./ConvexClientProvider";
 import "./globals.css";
 
@@ -29,26 +30,24 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
                 LendLoop
               </Link>
               <nav className="header-actions" aria-label="Account navigation">
-                <Suspense>
-                  <Show when="signed-out">
-                    <SignInButton mode="modal">
-                      <button className="button button-secondary" type="button">
-                        Sign In
-                      </button>
-                    </SignInButton>
-                  </Show>
-                  <Show when="signed-in">
-                    <Link className="button button-secondary" href="/dashboard">
-                      Dashboard
-                    </Link>
-                    <UserButton />
-                  </Show>
-                </Suspense>
+                <Link className="header-link" href="/#how-heading">
+                  How it works
+                </Link>
+                <Link className="header-link" href="/#available-tools-heading">
+                  Browse tools
+                </Link>
+                <AuthNavigation />
               </nav>
             </header>
             <main id="main-content">{children}</main>
             <footer className="site-footer">
-              <span translate="no">LendLoop</span> · Built for useful neighborhoods.
+              <span>
+                <span translate="no">LendLoop</span> · Built for useful neighborhoods.
+              </span>
+              <nav className="footer-links" aria-label="Legal information">
+                <Link href="/privacy">Privacy Policy</Link>
+                <Link href="/terms">Terms of Service</Link>
+              </nav>
             </footer>
           </ConvexClientProvider>
         </body>

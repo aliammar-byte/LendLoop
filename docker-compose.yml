@@ -13,8 +13,11 @@ services:
       TZ: ${GENERIC_TIMEZONE:-Asia/Karachi}
       CONVEX_SITE_URL: ${CONVEX_SITE_URL:?Set CONVEX_SITE_URL}
       AUTOMATION_HMAC_SECRET: ${AUTOMATION_HMAC_SECRET:?Set AUTOMATION_HMAC_SECRET}
+      RESEND_API_KEY: ${RESEND_API_KEY:?Set RESEND_API_KEY}
+      EMAIL_FROM: ${EMAIL_FROM:?Set EMAIL_FROM}
       NODE_FUNCTION_ALLOW_BUILTIN: crypto
       N8N_SECURE_COOKIE: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
     volumes:
       - n8n_data:/home/node/.n8n
     healthcheck:

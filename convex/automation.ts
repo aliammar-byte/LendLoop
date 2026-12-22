@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { signPayload, signatureMessage } from "./lib/signatures";
+import { automationProvider } from "./lib/automationProvider";
 
 const eventTypeValidator = v.union(
   v.literal("request-created"),
@@ -65,6 +66,10 @@ export const sendRequestNotification = internalAction({
   },
   handler: async (ctx, args) => {
     const { internal } = await import("./_generated/api");
+    if (automationProvider() !== "n8n") {
+      await ctx.runAction(internal.nativeAutomation.deliverRequest, args);
+      return;
+    }
     const payload = await ctx.runQuery(internal.automation.notificationPayload, {
       loanId: args.loanId,
       eventType: args.eventType,
@@ -146,28 +151,112 @@ export const overdueLoans = internalQuery({
   },
 });
 
-export const recordReminder = internalMutation({
-  args: { loanId: v.string(), idempotencyKey: v.string(), detail: v.string() },
+export const claimReminder = internalMutation({
+  args: {
+    loanId: v.string(),
+    idempotencyKey: v.string(),
+    attemptId: v.string(),
+    skipInactive: v.optional(v.boolean()),
+  },
   handler: async (ctx, args) => {
+    const loanId = ctx.db.normalizeId("loanRequests", args.loanId);
+    if (!loanId) throw new Error("Invalid loan identifier.");
+    const loan = await ctx.db.get(loanId);
+    if (!loan || loan.status !== "approved" || loan.endDate >= Date.now()) {
+      if (args.skipInactive) return { claimed: false };
+      throw new Error("Overdue approved loan not found.");
+    }
+    if (!new RegExp(`^overdue:${args.loanId}:\\d{4}-\\d{2}-\\d{2}$`).test(args.idempotencyKey)) {
+      throw new Error("Invalid reminder key.");
+    }
     const existing = await ctx.db
       .query("automationActivity")
       .withIndex("by_idempotency_key", (queryBuilder) =>
         queryBuilder.eq("idempotencyKey", args.idempotencyKey),
       )
       .unique();
-    if (existing) return { created: false };
+    if (existing) {
+      if (existing.type !== "overdue-reminder" || existing.loanId !== loanId) {
+        throw new Error("Reminder key belongs to another activity.");
+      }
+      if (existing.status !== "failed") return { claimed: false };
+      await ctx.db.patch(existing._id, {
+        status: "queued",
+        attemptId: args.attemptId,
+        attemptCount: (existing.attemptCount ?? 0) + 1,
+        occurredAt: Date.now(),
+        detail: "Reminder delivery claimed",
+      });
+    } else {
+      await ctx.db.insert("automationActivity", {
+        loanId,
+        type: "overdue-reminder",
+        status: "queued",
+        idempotencyKey: args.idempotencyKey,
+        attemptId: args.attemptId,
+        attemptCount: 1,
+        occurredAt: Date.now(),
+        detail: "Reminder delivery claimed",
+      });
+    }
+    const [tool, borrower] = await Promise.all([
+      ctx.db.get(loan.toolId),
+      ctx.db.get(loan.borrowerId),
+    ]);
+    return {
+      claimed: true,
+      loanId: args.loanId,
+      idempotencyKey: args.idempotencyKey,
+      attemptId: args.attemptId,
+      attemptCount: (existing?.attemptCount ?? 0) + 1,
+      toolName: tool?.name ?? "Borrowed tool",
+      borrowerUserId: borrower?.clerkUserId ?? "unknown",
+      borrowerEmail: borrower?.email ?? null,
+      dueAt: loan.endDate,
+    };
+  },
+});
+
+export const recordReminder = internalMutation({
+  args: {
+    loanId: v.string(),
+    idempotencyKey: v.string(),
+    attemptId: v.string(),
+    deliveryStatus: v.union(v.literal("sent"), v.literal("failed")),
+    detail: v.string(),
+    retryable: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
     const loanId = ctx.db.normalizeId("loanRequests", args.loanId);
     if (!loanId) throw new Error("Invalid loan identifier.");
-    const loan = await ctx.db.get(loanId);
-    if (!loan || loan.status !== "approved") throw new Error("Active loan not found.");
-    await ctx.db.insert("automationActivity", {
-      loanId: loan._id,
-      type: "overdue-reminder",
-      status: "sent",
-      idempotencyKey: args.idempotencyKey,
-      occurredAt: Date.now(),
+    const activity = await ctx.db
+      .query("automationActivity")
+      .withIndex("by_idempotency_key", (queryBuilder) =>
+        queryBuilder.eq("idempotencyKey", args.idempotencyKey),
+      )
+      .unique();
+    if (!activity || activity.type !== "overdue-reminder" || activity.loanId !== loanId) {
+      throw new Error("Reminder claim not found.");
+    }
+    if (activity.status !== "queued" || activity.attemptId !== args.attemptId) {
+      return { updated: false, status: activity.status };
+    }
+    await ctx.db.patch(activity._id, {
+      status: args.deliveryStatus,
       detail: args.detail.slice(0, 200),
+      occurredAt: Date.now(),
     });
-    return { created: true };
+    if (args.deliveryStatus === "failed" && args.retryable && (activity.attemptCount ?? 1) < 3) {
+      const { internal } = await import("./_generated/api");
+      await ctx.scheduler.runAfter(
+        60_000 * (activity.attemptCount ?? 1),
+        internal.nativeAutomation.deliverReminder,
+        {
+          loanId,
+          day: args.idempotencyKey.slice(-10),
+        },
+      );
+    }
+    return { updated: true, status: args.deliveryStatus };
   },
 });

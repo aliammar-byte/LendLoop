@@ -12,7 +12,14 @@
   "nodes": [
     {
       "parameters": {
-        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }] }
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
       },
       "id": "daily-schedule",
       "name": "Every Day at 08:00",
@@ -36,13 +43,24 @@
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "x-lendloop-timestamp", "value": "={{ $json.timestamp }}" },
-            { "name": "x-lendloop-signature", "value": "={{ $json.signature }}" }
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
           ]
         },
         "options": {
           "timeout": 10000,
-          "response": { "response": { "neverError": false, "responseFormat": "json" } }
+          "response": {
+            "response": {
+              "neverError": false,
+              "responseFormat": "json"
+            }
+          }
         }
       },
       "id": "fetch-overdue",
@@ -55,7 +73,10 @@
       "waitBetweenTries": 2000
     },
     {
-      "parameters": { "fieldToSplitOut": "loans", "options": {} },
+      "parameters": {
+        "fieldToSplitOut": "loans",
+        "options": {}
+      },
       "id": "split-loans",
       "name": "Process Each Loan",
       "type": "n8n-nodes-base.splitOut",
@@ -64,16 +85,14 @@
     },
     {
       "parameters": {
-        "jsCode": "const crypto = require('crypto');\nconst loan = $input.first().json;\nconst day = new Date().toISOString().slice(0, 10);\nconst idempotencyKey = `overdue:${loan.loanId}:${day}`;\nconsole.log('LendLoop overdue reminder', JSON.stringify({ borrowerUserId: loan.borrower.userId, toolName: loan.toolName, dueAt: loan.dueAt }));\nconst body = JSON.stringify({ loanId: loan.loanId, idempotencyKey, detail: `Overdue reminder sent for ${loan.toolName}` });\nconst timestamp = Date.now().toString();\nconst signature = crypto.createHmac('sha256', $env.AUTOMATION_HMAC_SECRET).update(`${timestamp}.POST./automation/reminders.${body}`).digest('hex');\nreturn [{ json: { body, timestamp, signature } }];"
+        "jsCode": "const crypto = require('crypto');\nconst day = new Date().toISOString().slice(0, 10);\nreturn $input.all().map(({ json: loan }) => {\n  const idempotencyKey = `overdue:${loan.loanId}:${day}`;\n  const body = JSON.stringify({ loanId: loan.loanId, idempotencyKey, attemptId: crypto.randomUUID() });\n  const timestamp = Date.now().toString();\n  const signature = crypto.createHmac('sha256', $env.AUTOMATION_HMAC_SECRET).update(`${timestamp}.POST./automation/reminders/claim.${body}`).digest('hex');\n  return { json: { body, timestamp, signature } };\n});",
+        "mode": "runOnceForAllItems"
       },
       "id": "send-and-sign",
-      "name": "Send Mock Reminder and Sign Write-back",
+      "name": "Prepare Reminder Claims",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [160, 0],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000
+      "position": [160, 0]
     },
     {
       "parameters": {
@@ -82,9 +101,18 @@
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "content-type", "value": "application/json" },
-            { "name": "x-lendloop-timestamp", "value": "={{ $json.timestamp }}" },
-            { "name": "x-lendloop-signature", "value": "={{ $json.signature }}" }
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
           ]
         },
         "sendBody": true,
@@ -93,34 +121,234 @@
         "body": "={{ $json.body }}",
         "options": {
           "timeout": 10000,
-          "response": { "response": { "neverError": false, "responseFormat": "json" } }
+          "response": {
+            "response": {
+              "neverError": false,
+              "responseFormat": "json"
+            }
+          }
         }
       },
       "id": "record-reminder",
       "name": "Record Idempotent Reminder",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.4,
-      "position": [420, 0],
+      "position": [1400, 0],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/automation/reminders/claim' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "neverError": false,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "claim-reminder",
+      "name": "Claim Reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [390, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const crypto = require('crypto');\nconst prepared = $('Prepare Reminder Email').all();\nconst responses = $input.all();\nif (prepared.length !== responses.length) throw new Error('Reminder response count mismatch');\nreturn responses.map(({ json: response }, index) => {\n  const claim = prepared[index].json;\n  const statusCode = Number(response.statusCode);\n  const deliveryStatus = statusCode >= 200 && statusCode < 300 ? 'sent' : 'failed';\n  const body = JSON.stringify({ loanId: claim.loanId, idempotencyKey: claim.idempotencyKey, attemptId: claim.attemptId, deliveryStatus, detail: deliveryStatus === 'sent' ? 'Reminder accepted by email provider' : `Email provider returned HTTP ${statusCode || 'unknown'}` });\n  const timestamp = Date.now().toString();\n  const signature = crypto.createHmac('sha256', $env.AUTOMATION_HMAC_SECRET).update(`${timestamp}.POST./automation/reminders.${body}`).digest('hex');\n  return { json: { body, timestamp, signature } };\n});"
+      },
+      "id": "deliver-reminder",
+      "name": "Sign Reminder Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1160, 0]
+    },
+    {
+      "id": "prepare-reminder-email",
+      "name": "Prepare Reminder Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all().filter(({ json: claim }) => claim.claimed).map(({ json: claim }) => {\n  if (!claim.borrowerEmail) throw new Error(`Borrower email unavailable for ${claim.loanId}`);\n  const dueDate = new Date(claim.dueAt).toISOString().slice(0, 10);\n  const emailBody = JSON.stringify({ from: $env.EMAIL_FROM, to: [claim.borrowerEmail], subject: `LendLoop: ${claim.toolName} is overdue`, text: `Your loan of ${claim.toolName} was due on ${dueDate}. Please return it and mark it returned in LendLoop.` });\n  return { json: { ...claim, emailBody } };\n});"
+      }
+    },
+    {
+      "id": "send-reminder-email",
+      "name": "Send Reminder Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [900, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.RESEND_API_KEY }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotencyKey }}"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.emailBody }}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
     }
   ],
   "connections": {
     "Every Day at 08:00": {
-      "main": [[{ "node": "Sign Overdue Fetch", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Sign Overdue Fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Sign Overdue Fetch": {
-      "main": [[{ "node": "Fetch Overdue Loans", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Fetch Overdue Loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Fetch Overdue Loans": {
-      "main": [[{ "node": "Process Each Loan", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Process Each Loan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Process Each Loan": {
-      "main": [[{ "node": "Send Mock Reminder and Sign Write-back", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Prepare Reminder Claims",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
-    "Send Mock Reminder and Sign Write-back": {
-      "main": [[{ "node": "Record Idempotent Reminder", "type": "main", "index": 0 }]]
+    "Prepare Reminder Claims": {
+      "main": [
+        [
+          {
+            "node": "Claim Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Reminder": {
+      "main": [
+        [
+          {
+            "node": "Prepare Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Reminder Email": {
+      "main": [
+        [
+          {
+            "node": "Send Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Reminder Email": {
+      "main": [
+        [
+          {
+            "node": "Sign Reminder Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Reminder Result": {
+      "main": [
+        [
+          {
+            "node": "Record Idempotent Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "pinData": {},

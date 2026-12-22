@@ -8,6 +8,58 @@ const modules = import.meta.glob(["./**/*.ts", "!./**/*.test.ts"]);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Convex access control", () => {
+  it("stores approximate locations, updates them, and reads legacy listings", async () => {
+    const t = convexTest(schema, modules);
+    const owner = t.withIdentity({ subject: "owner", tokenIdentifier: "test|owner" });
+    const ownerId = await owner.mutation(api.users.syncCurrent, { name: "Tool Owner" });
+    await expect(
+      owner.mutation(api.tools.create, {
+        name: "Cordless drill",
+        category: "power-tools",
+        condition: "good",
+        description: "Includes two batteries.",
+        location: " ",
+      }),
+    ).rejects.toThrow();
+    const toolId = await owner.mutation(api.tools.create, {
+      name: "Cordless drill",
+      category: "power-tools",
+      condition: "good",
+      description: "Includes two batteries.",
+      location: "  North Park  ",
+    });
+    expect(
+      (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
+        ?.location,
+    ).toBe("North Park");
+    await owner.mutation(api.tools.update, {
+      toolId,
+      name: "Cordless drill",
+      category: "power-tools",
+      condition: "good",
+      description: "Includes two batteries.",
+      location: "Riverside",
+    });
+    expect(
+      (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
+        ?.location,
+    ).toBe("Riverside");
+    const legacyId = await t.run((ctx) =>
+      ctx.db.insert("tools", {
+        ownerId,
+        name: "Old spade",
+        category: "garden",
+        condition: "fair",
+        description: "A sturdy garden spade.",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    expect(
+      (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === legacyId)
+        ?.location,
+    ).toBeUndefined();
+  });
   it("keeps owner data out of the public catalog", async () => {
     const t = convexTest(schema, modules);
     const alice = t.withIdentity({ subject: "alice", tokenIdentifier: "test|alice" });
@@ -20,6 +72,7 @@ describe("Convex access control", () => {
       category: "power-tools",
       condition: "good",
       description: "Includes two charged batteries.",
+      location: "North Park",
     });
 
     const tools = await t.query(api.tools.listPublicAvailable, {});
@@ -49,6 +102,7 @@ describe("Convex access control", () => {
       category: "garden",
       condition: "fair",
       description: "A sturdy full-size garden spade.",
+      location: "Old Town",
     });
 
     await expect(neighbor.mutation(api.tools.remove, { toolId })).rejects.toThrow(
@@ -71,6 +125,7 @@ describe("Convex access control", () => {
       category: "camping",
       condition: "good",
       description: "Compact two-burner propane camp stove.",
+      location: "Riverside",
     });
     const startDate = Date.now() + 2 * 86_400_000;
     const endDate = startDate + 3 * 86_400_000;
@@ -84,6 +139,12 @@ describe("Convex access control", () => {
       startDate: startDate + 86_400_000,
       endDate: endDate + 86_400_000,
     });
+    const laterStart = endDate + 2 * 86_400_000;
+    const laterLoan = await secondBorrower.mutation(api.loans.request, {
+      toolId,
+      startDate: laterStart,
+      endDate: laterStart + 86_400_000,
+    });
 
     await expect(
       firstBorrower.mutation(api.loans.respond, { loanId: firstLoan, decision: "approved" }),
@@ -92,5 +153,66 @@ describe("Convex access control", () => {
     await expect(
       owner.mutation(api.loans.respond, { loanId: secondLoan, decision: "approved" }),
     ).rejects.toThrow("already reserved");
+    expect(
+      (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
+        ?.availability,
+    ).toBe("available");
+    expect((await t.query(api.tools.listPublicAvailable, {})).map((tool) => tool._id)).toContain(
+      toolId,
+    );
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(startDate + 1_000);
+      expect(
+        (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
+          ?.availability,
+      ).toBe("reserved");
+      expect(await t.query(api.tools.listPublicAvailable, {})).toEqual([]);
+      vi.setSystemTime(endDate + 1_000);
+      expect(
+        (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
+          ?.availability,
+      ).toBe("overdue");
+      expect(await t.query(api.tools.listPublicAvailable, {})).toEqual([]);
+      expect((await firstBorrower.query(api.loans.dashboard, {})).myRequests[0]?.isOverdue).toBe(
+        true,
+      );
+      await expect(
+        secondBorrower.mutation(api.loans.request, {
+          toolId,
+          startDate: laterStart + 2 * 86_400_000,
+          endDate: laterStart + 3 * 86_400_000,
+        }),
+      ).rejects.toThrow("overdue loan");
+      await expect(
+        owner.mutation(api.loans.respond, { loanId: laterLoan, decision: "approved" }),
+      ).rejects.toThrow("Return the overdue loan");
+      await expect(
+        owner.mutation(api.loans.respond, { loanId: secondLoan, decision: "approved" }),
+      ).rejects.toThrow("Return the overdue loan");
+      await firstBorrower.mutation(api.loans.markReturned, { loanId: firstLoan });
+      expect(
+        (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
+          ?.availability,
+      ).toBe("available");
+      expect((await t.query(api.tools.listPublicAvailable, {})).map((tool) => tool._id)).toContain(
+        toolId,
+      );
+      expect((await firstBorrower.query(api.loans.dashboard, {})).myRequests[0]?.isOverdue).toBe(
+        false,
+      );
+      await owner.mutation(api.loans.respond, { loanId: laterLoan, decision: "approved" });
+      expect(
+        (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
+          ?.availability,
+      ).toBe("available");
+      vi.setSystemTime(laterStart + 1_000);
+      expect(
+        (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
+          ?.availability,
+      ).toBe("reserved");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

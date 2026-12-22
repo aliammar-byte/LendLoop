@@ -10,12 +10,14 @@ export interface CurrentUser {
 
 export interface Tool {
   _id: Id<"tools">;
+  _creationTime: number;
   ownerId: Id<"users">;
   name: string;
   category: string;
   condition: string;
   description: string;
-  availability: "available" | "reserved";
+  location?: string;
+  availability: "available" | "reserved" | "overdue";
   owner: { _id: Id<"users">; name: string; trustedLender: boolean } | null;
 }
 
@@ -35,6 +37,7 @@ export interface Loan {
   startDate: number;
   endDate: number;
   status: "pending" | "approved" | "declined" | "returned";
+  isOverdue: boolean;
   toolName: string;
   borrowerName: string;
   lenderName: string;

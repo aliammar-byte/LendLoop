@@ -18,7 +18,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
     "test:watch": "vitest",
-    "validate:workflows": "node scripts/validate-workflows.mjs",
+    "validate:workflows": "node scripts/validate-workflows.mjs && node --test n8n/workflows/*.check.mjs",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run validate:workflows && npm run build",
     "prepare": "husky"
   },
@@ -31,7 +31,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "22.20.8",
+    "@types/node": "^22.20.8",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitest/coverage-v8": "5.1.2",
@@ -41,6 +41,7 @@
     "husky": "9.1.7",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
+    "vite": "^8.4.4",
     "vitest": "5.1.2"
   }
 }

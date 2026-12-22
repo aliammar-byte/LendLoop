@@ -5,12 +5,14 @@ import { categoryValidator, conditionValidator } from "./schema";
 import { requireOwnerOrAdmin, requireUser } from "./lib/auth";
 import { fail } from "./lib/errors";
 import { cleanText } from "./lib/validation";
+import { availabilityForLoans } from "./lib/availability";
 
 const toolFields = {
   name: v.string(),
   category: categoryValidator,
   condition: conditionValidator,
   description: v.string(),
+  location: v.string(),
 };
 
 export const listPublicAvailable = query({
@@ -24,10 +26,9 @@ export const listPublicAvailable = query({
         .query("loanRequests")
         .withIndex("by_tool", (queryBuilder) => queryBuilder.eq("toolId", tool._id))
         .collect();
-      const unavailable = loans.some(
-        (loan) => loan.status === "approved" && loan.startDate <= now && loan.endDate >= now,
-      );
-      if (!unavailable) results.push({ _id: tool._id, name: tool.name, category: tool.category });
+      if (availabilityForLoans(loans, now) === "available") {
+        results.push({ _id: tool._id, name: tool.name, category: tool.category });
+      }
     }
     return results;
   },
@@ -37,6 +38,7 @@ export const listAuthenticated = query({
   args: {},
   handler: async (ctx) => {
     await requireUser(ctx);
+    const now = Date.now();
     const tools = (await ctx.db.query("tools").collect()).filter((tool) => !tool.deletedAt);
     return Promise.all(
       tools.map(async (tool) => {
@@ -47,10 +49,9 @@ export const listAuthenticated = query({
             .withIndex("by_tool", (queryBuilder) => queryBuilder.eq("toolId", tool._id))
             .collect(),
         ]);
-        const reserved = loans.some((loan) => loan.status === "approved");
         return {
           ...tool,
-          availability: reserved ? ("reserved" as const) : ("available" as const),
+          availability: availabilityForLoans(loans, now),
           owner: owner
             ? { _id: owner._id, name: owner.name, trustedLender: owner.trustedLender }
             : null,
@@ -71,6 +72,7 @@ export const create = mutation({
       category: args.category,
       condition: args.condition,
       description: cleanText(args.description, "Description", 10, 500),
+      location: cleanText(args.location, "Neighborhood", 2, 80),
       createdAt: now,
       updatedAt: now,
     });
@@ -89,6 +91,7 @@ export const update = mutation({
       category: args.category,
       condition: args.condition,
       description: cleanText(args.description, "Description", 10, 500),
+      location: cleanText(args.location, "Neighborhood", 2, 80),
       updatedAt: Date.now(),
     });
   },

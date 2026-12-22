@@ -41,6 +41,7 @@ const schema = defineSchema({
     category: categoryValidator,
     condition: conditionValidator,
     description: v.string(),
+    location: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
     deletedAt: v.optional(v.number()),
@@ -73,6 +74,8 @@ const schema = defineSchema({
     ),
     status: v.union(v.literal("queued"), v.literal("sent"), v.literal("failed")),
     idempotencyKey: v.string(),
+    attemptId: v.optional(v.string()),
+    attemptCount: v.optional(v.number()),
     occurredAt: v.number(),
     detail: v.string(),
   })

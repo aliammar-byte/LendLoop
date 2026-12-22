@@ -49,6 +49,9 @@ function DashboardReady({ current }: { current: CurrentUser }) {
   const tab = TABS.includes(rawTab as (typeof TABS)[number]) ? rawTab : "tools";
   const tools = useQuery(api.tools.listAuthenticated) as Tool[] | undefined;
   const loans = useQuery(api.loans.dashboard) as DashboardLoans | undefined;
+  const myListings = tools?.filter((tool) => tool.ownerId === current._id);
+  const pendingIncoming = loans?.incoming.filter((loan) => loan.status === "pending").length;
+  const activeBorrowing = loans?.myRequests.filter((loan) => loan.status === "approved").length;
 
   return (
     <div className="dashboard-shell">
@@ -62,6 +65,25 @@ function DashboardReady({ current }: { current: CurrentUser }) {
           {current.role === "admin" ? "Administrator" : "Neighbor"}
         </span>
       </section>
+
+      <div className="dashboard-metrics" aria-label="Your lending summary">
+        <Metric label="Your listings" value={myListings?.length} href="/dashboard?view=listings" />
+        <Metric
+          label="Available to borrow"
+          value={
+            tools?.filter(
+              (tool) => tool.availability === "available" && tool.ownerId !== current._id,
+            ).length
+          }
+          href="/dashboard?view=tools"
+        />
+        <Metric
+          label="Awaiting your reply"
+          value={pendingIncoming}
+          href="/dashboard?view=incoming"
+        />
+        <Metric label="Your active loans" value={activeBorrowing} href="/dashboard?view=requests" />
+      </div>
 
       <nav className="dashboard-tabs" aria-label="Dashboard views">
         <TabLink active={tab === "tools"} href="/dashboard?view=tools" label="All Tools" />
@@ -80,6 +102,26 @@ function DashboardReady({ current }: { current: CurrentUser }) {
       ) : null}
       {current.role === "admin" ? <AdminPanel allLoans={loans?.allLoans} /> : null}
     </div>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  href,
+}: {
+  label: string;
+  value: number | undefined;
+  href: string;
+}) {
+  return (
+    <Link className="metric-card" href={href}>
+      <span>{label}</span>
+      <strong>{value ?? "—"}</strong>
+      <span className="metric-link">
+        View details <span aria-hidden="true">↗</span>
+      </span>
+    </Link>
   );
 }
 
