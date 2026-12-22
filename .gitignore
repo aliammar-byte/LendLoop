@@ -14,3 +14,4 @@ convex/.env.local
 
 .vercel
 .env*
+!.env.production.example

@@ -895,6 +895,27 @@ tbody tr:last-child td {
   flex-wrap: wrap;
   gap: 1rem;
 }
+.auth-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: clamp(2rem, 6vw, 5rem);
+  min-height: min(720px, 75vh);
+  padding-block: clamp(3rem, 8vw, 6rem);
+}
+.auth-intro {
+  flex: 1 1 320px;
+  max-width: 500px;
+}
+.auth-intro h1 {
+  font-size: clamp(2.5rem, 5vw, 4.5rem);
+  line-height: 1.05;
+}
+.auth-intro > p:last-child {
+  color: var(--muted);
+  font-size: 1.15rem;
+}
 .footer-links {
   display: flex;
   flex-wrap: wrap;

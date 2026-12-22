@@ -1,6 +1,6 @@
 "use client";
 
-import { SignInButton, UserButton, useUser } from "@clerk/nextjs";
+import { UserButton, useUser } from "@clerk/nextjs";
 import { useHydrated } from "@/lib/useHydrated";
 import Link from "next/link";
 
@@ -28,10 +28,8 @@ export function AuthNavigation() {
   }
 
   return (
-    <SignInButton mode="modal">
-      <button className="button button-secondary" type="button">
-        Sign In
-      </button>
-    </SignInButton>
+    <Link className="button button-secondary" href="/sign-in">
+      Sign In
+    </Link>
   );
 }

@@ -22,6 +22,7 @@ Useful tools often sit unused while nearby neighbors buy the same equipment for 
 - Accessible keyboard navigation, clear focus states, responsive layouts, reduced-motion support, and semantic forms.
 - Loading skeletons, actionable empty states, and publication confirmation notices.
 - Public privacy policy and terms pages linked from every page footer.
+- App-hosted sign-in and sign-up pages with same-origin OAuth callbacks.
 
 ## Tech Stack
 
@@ -123,29 +124,33 @@ The claim is atomic per existing `overdue:<loanId>:<UTC day>` key. Only a grante
 
 Copy `.env.example` to `.env.local`. Never commit the populated file.
 
-| Variable                            | Runtime      | Purpose                                          | Example                                            | Required    |
-| ----------------------------------- | ------------ | ------------------------------------------------ | -------------------------------------------------- | ----------- |
-| `NEXT_PUBLIC_CONVEX_URL`            | Next.js      | Convex client deployment URL                     | `https://calm-otter-123.convex.cloud`              | Yes         |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Next.js      | Public Clerk browser key                         | `pk_test_...`                                      | Yes         |
-| `NEXT_PUBLIC_CLERK_PROXY_URL`       | Next.js      | Clerk Frontend API proxy on the production site  | `https://lendloop-community.vercel.app/__clerk`    | Production  |
-| `CLERK_SECRET_KEY`                  | Next.js      | Clerk server credential                          | `sk_test_...`                                      | Yes         |
-| `SUPPORT_EMAIL`                     | Next.js      | Contact shown on public privacy and terms pages  | `pheonix666999@gmail.com`                          | No          |
-| `CLERK_JWT_ISSUER_DOMAIN`           | Convex       | Frontend API URL of the existing Clerk instance  | Copy from Clerk Convex integration                 | Yes         |
-| `ADMIN_USER_IDS`                    | Convex       | Comma-separated Clerk subjects promoted to admin | `user_2abc...`                                     | No          |
-| `AUTOMATION_PROVIDER`               | Convex       | `convex` or `n8n`; existing webhook implies n8n  | `convex`                                           | No          |
-| `EMAIL_DELIVERY_MODE`               | Convex       | `mock` or `resend`; mock is explicitly logged    | `mock`                                             | No          |
-| `RESEND_API_KEY`                    | Convex + n8n | Transactional email API bearer key               | `re_...`                                           | Resend only |
-| `EMAIL_FROM`                        | Convex + n8n | Verified sender address                          | `LendLoop <notifications@example.com>`             | Resend only |
-| `N8N_REQUEST_WEBHOOK_URL`           | Convex       | Optional n8n request webhook                     | `https://n8n.example.com/webhook/lendloop-request` | n8n only    |
-| `AUTOMATION_HMAC_SECRET`            | Convex + n8n | Shared HMAC key, minimum 32 random bytes         | generated secret                                   | n8n only    |
-| `N8N_ENCRYPTION_KEY`                | n8n          | Encrypts stored n8n credentials                  | distinct generated key                             | n8n only    |
-| `N8N_HOST`                          | n8n          | n8n host name                                    | `localhost`                                        | n8n only    |
-| `N8N_PROTOCOL`                      | n8n          | External protocol                                | `http`                                             | n8n only    |
-| `WEBHOOK_URL`                       | n8n          | Base URL used to register webhooks               | `https://n8n.example.com/`                         | n8n only    |
-| `CONVEX_SITE_URL`                   | n8n          | Convex HTTP Actions origin                       | `https://calm-otter-123.convex.site`               | n8n only    |
-| `GENERIC_TIMEZONE`                  | n8n          | Daily schedule timezone                          | `Asia/Karachi`                                     | n8n only    |
-| `N8N_DOMAIN`                        | n8n host     | Permanent HTTPS hostname                         | `n8n.example.com`                                  | Production  |
-| `POSTGRES_PASSWORD`                 | n8n host     | Private PostgreSQL password                      | distinct generated password                        | Production  |
+| Variable                                          | Runtime      | Purpose                                          | Example                                            | Required    |
+| ------------------------------------------------- | ------------ | ------------------------------------------------ | -------------------------------------------------- | ----------- |
+| `NEXT_PUBLIC_CONVEX_URL`                          | Next.js      | Convex client deployment URL                     | `https://calm-otter-123.convex.cloud`              | Yes         |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`               | Next.js      | Public Clerk browser key                         | `pk_test_...`                                      | Yes         |
+| `NEXT_PUBLIC_CLERK_PROXY_URL`                     | Next.js      | Clerk Frontend API proxy on the production site  | `https://lendloop-community.vercel.app/__clerk`    | Production  |
+| `CLERK_SECRET_KEY`                                | Next.js      | Clerk server credential                          | `sk_test_...`                                      | Yes         |
+| `NEXT_PUBLIC_CLERK_SIGN_IN_URL`                   | Next.js      | App-hosted sign-in path                          | `/sign-in`                                         | Production  |
+| `NEXT_PUBLIC_CLERK_SIGN_UP_URL`                   | Next.js      | App-hosted sign-up path                          | `/sign-up`                                         | Production  |
+| `NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL` | Next.js      | Destination after sign-in without a return URL   | `/dashboard`                                       | Production  |
+| `NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL` | Next.js      | Destination after sign-up without a return URL   | `/dashboard`                                       | Production  |
+| `SUPPORT_EMAIL`                                   | Next.js      | Contact shown on public privacy and terms pages  | `pheonix666999@gmail.com`                          | No          |
+| `CLERK_JWT_ISSUER_DOMAIN`                         | Convex       | Frontend API URL of the existing Clerk instance  | Copy from Clerk Convex integration                 | Yes         |
+| `ADMIN_USER_IDS`                                  | Convex       | Comma-separated Clerk subjects promoted to admin | `user_2abc...`                                     | No          |
+| `AUTOMATION_PROVIDER`                             | Convex       | `convex` or `n8n`; existing webhook implies n8n  | `convex`                                           | No          |
+| `EMAIL_DELIVERY_MODE`                             | Convex       | `mock` or `resend`; mock is explicitly logged    | `mock`                                             | No          |
+| `RESEND_API_KEY`                                  | Convex + n8n | Transactional email API bearer key               | `re_...`                                           | Resend only |
+| `EMAIL_FROM`                                      | Convex + n8n | Verified sender address                          | `LendLoop <notifications@example.com>`             | Resend only |
+| `N8N_REQUEST_WEBHOOK_URL`                         | Convex       | Optional n8n request webhook                     | `https://n8n.example.com/webhook/lendloop-request` | n8n only    |
+| `AUTOMATION_HMAC_SECRET`                          | Convex + n8n | Shared HMAC key, minimum 32 random bytes         | generated secret                                   | n8n only    |
+| `N8N_ENCRYPTION_KEY`                              | n8n          | Encrypts stored n8n credentials                  | distinct generated key                             | n8n only    |
+| `N8N_HOST`                                        | n8n          | n8n host name                                    | `localhost`                                        | n8n only    |
+| `N8N_PROTOCOL`                                    | n8n          | External protocol                                | `http`                                             | n8n only    |
+| `WEBHOOK_URL`                                     | n8n          | Base URL used to register webhooks               | `https://n8n.example.com/`                         | n8n only    |
+| `CONVEX_SITE_URL`                                 | n8n          | Convex HTTP Actions origin                       | `https://calm-otter-123.convex.site`               | n8n only    |
+| `GENERIC_TIMEZONE`                                | n8n          | Daily schedule timezone                          | `Asia/Karachi`                                     | n8n only    |
+| `N8N_DOMAIN`                                      | n8n host     | Permanent HTTPS hostname                         | `n8n.example.com`                                  | Production  |
+| `POSTGRES_PASSWORD`                               | n8n host     | Private PostgreSQL password                      | distinct generated password                        | Production  |
 
 Generate secrets locally with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Set Convex variables with `npx convex env set`; Convex does not read the Next.js `.env.local` file.
 
@@ -153,7 +158,7 @@ Generate secrets locally with `node -e "console.log(require('crypto').randomByte
 
 1. Visit `/` to see available tool names and categories.
    The public `/privacy` and `/terms` pages are linked in the footer and require no account.
-2. Select **Sign In to Lend or Borrow** and authenticate through Clerk.
+2. Select **Sign In to Lend or Borrow** to open `/sign-in` on the same site. New members can use `/sign-up`; both pages support Clerk's configured sign-in methods.
 3. Open **My Listings → List a Tool** to publish equipment. Enter an approximate neighborhood, not a residential address. Successful publication closes the form and shows a confirmation; a failed submission keeps the entered values for correction.
 4. Open **All Tools**, choose **Request to Borrow**, and submit an inclusive date range of up to 30 days.
    Use search, category filters, and sorting to find a listing.
@@ -210,7 +215,9 @@ The native production path uses Vercel, Clerk, and Convex only. It requires no n
 
 **Existing Clerk production instance:** Keep the instance configured for `lendloop-community.vercel.app`. [Clerk's Vercel migration guide](https://clerk.com/docs/guides/development/migrating/vercel) explicitly accepts a project's `*.vercel.app` address, while noting that features such as the Account Portal may not work on it. The Clerk Dashboard has supplied `https://lendloop-community.vercel.app/__clerk` as its production proxy URL and requires no DNS records for this setup. Set `NEXT_PUBLIC_CLERK_PROXY_URL` to that exact URL in Vercel Production. The `CLERK_JWT_ISSUER_DOMAIN` value is the separate **Frontend API URL** displayed by the same Clerk instance's Convex integration, never the `/__clerk` proxy URL. The app's proxy runs on the configured proxy hostname; localhost remains direct.
 
-1. In the existing Clerk production instance, confirm the proxy URL `https://lendloop-community.vercel.app/__clerk`, activate its Convex integration, and configure allowed redirects for the same Vercel hostname. Copy its Frontend API URL and live keys. The built-in `frontendApiProxy` option handles proxy headers and forwarding, and `src/proxy.ts` includes the required `/__clerk/:path*` matcher. [Clerk proxy requirements](https://clerk.com/docs/guides/dashboard/dns-domains/proxy-fapi) and [Convex issuer requirements](https://docs.convex.dev/auth/clerk) describe the separate proxy and issuer values.
+Authentication is hosted by the app at `/sign-in` and `/sign-up`, with Clerk's optional catch-all routes handling OAuth callbacks on the same host. `/dashboard` remains protected; direct visits to either authentication page fall back to `/dashboard` after success. A request redirected from a protected page can return to that page. Do not set force redirects, which would discard that return URL. [Clerk's custom-page](https://clerk.com/docs/nextjs/guides/development/custom-sign-up-page) and [redirect](https://clerk.com/docs/guides/development/customize-redirect-urls) guides describe this setup.
+
+1. In the existing Clerk production instance, confirm the proxy URL `https://lendloop-community.vercel.app/__clerk`, activate its Convex integration, and configure allowed redirects for the same Vercel hostname. Confirm the application/home URL is `https://lendloop-community.vercel.app`, and Google is enabled under **SSO connections** with production OAuth credentials. Remove any custom Account Portal sign-in/sign-up links from external navigation; use `https://lendloop-community.vercel.app/sign-in` and `/sign-up` instead. Current Clerk SDK redirect paths are configured in the application, not through the Dashboard's old Paths redirect settings. Copy its Frontend API URL and live keys. The built-in `frontendApiProxy` option handles proxy headers and forwarding, and `src/proxy.ts` includes the required `/__clerk/:path*` matcher. [Clerk proxy requirements](https://clerk.com/docs/guides/dashboard/dns-domains/proxy-fapi) and [Convex issuer requirements](https://docs.convex.dev/auth/clerk) describe the separate proxy and issuer values.
 2. Create a separate Convex production deployment. After reviewing the target, set the following production variables, substituting the actual Clerk Frontend API URL:
 
    ```powershell
@@ -239,7 +246,13 @@ The native production path uses Vercel, Clerk, and Convex only. It requires no n
    vercel env add NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY --environment production
    vercel env add CLERK_SECRET_KEY --environment production --sensitive
    vercel env add NEXT_PUBLIC_CLERK_PROXY_URL --environment production
+   vercel env add NEXT_PUBLIC_CLERK_SIGN_IN_URL --environment production
+   vercel env add NEXT_PUBLIC_CLERK_SIGN_UP_URL --environment production
+   vercel env add NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL --environment production
+   vercel env add NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL --environment production
    ```
+
+   Enter `/sign-in`, `/sign-up`, `/dashboard`, and `/dashboard`, respectively, for the last four prompts. If any variable already exists, edit its Production value in Vercel Project Settings → Environment Variables rather than creating a second entry. Keep the existing proxy URL and keys. Production changes take effect on a new Vercel deployment.
 
    Do not put production proxy or keys in Development or Preview. After configuring both services, deploy in this order:
 
@@ -248,7 +261,7 @@ The native production path uses Vercel, Clerk, and Convex only. It requires no n
    vercel deploy --prod
    ```
 
-   Verify `/__clerk/v1/client`, sign-in, a protected dashboard load, one request, reminder activity, and `/api/health` over HTTPS.
+   Verify `/__clerk/v1/client`, public `/sign-in` and `/sign-up`, Google OAuth returning through a same-origin callback, a protected dashboard load and return after sign-in, one request, reminder activity, and `/api/health` over HTTPS. This checkout does not verify the live Clerk Dashboard or OAuth flow.
 
 To retain n8n as the optional provider, set `AUTOMATION_PROVIDER=n8n`, `N8N_REQUEST_WEBHOOK_URL`, and `AUTOMATION_HMAC_SECRET` on that Convex deployment, plus the same HMAC secret on n8n. The daily native cron becomes a no-op in n8n mode. Existing development deployments with a webhook URL continue using n8n if `AUTOMATION_PROVIDER` is unset; their data and workflow IDs are unchanged. The exported n8n workflows and optional Compose files remain available for a separately hosted instance.
 

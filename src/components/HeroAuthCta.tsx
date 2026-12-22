@@ -1,6 +1,6 @@
 "use client";
 
-import { SignInButton, useUser } from "@clerk/nextjs";
+import { useUser } from "@clerk/nextjs";
 import { useHydrated } from "@/lib/useHydrated";
 import Link from "next/link";
 
@@ -29,10 +29,8 @@ export function HeroAuthCta() {
   }
 
   return (
-    <SignInButton mode="modal">
-      <button className="button button-primary button-large" type="button">
-        Sign In to Lend or Borrow
-      </button>
-    </SignInButton>
+    <Link className="button button-primary button-large" href="/sign-in">
+      Sign In to Lend or Borrow
+    </Link>
   );
 }

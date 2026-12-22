@@ -10,6 +10,7 @@ export default clerkMiddleware(
     if (isProtectedRoute(request)) await auth.protect();
   },
   {
+    signInUrl: "/sign-in",
     frontendApiProxy: {
       enabled: (url) => proxyHost !== null && url.hostname === proxyHost,
     },

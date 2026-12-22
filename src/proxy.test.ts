@@ -8,6 +8,10 @@ describe("Clerk proxy route coverage", () => {
     "/__clerk/v1/client",
     "/dashboard",
     "/dashboard?view=requests",
+    "/sign-in",
+    "/sign-in/sso-callback",
+    "/sign-up",
+    "/sign-up/sso-callback",
     "/api/health",
   ])("runs on %s", (path) => {
     expect(

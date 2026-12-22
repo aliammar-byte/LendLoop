@@ -15,7 +15,17 @@ export const viewport: Viewport = { themeColor: "#f6f3ea", colorScheme: "light" 
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <ClerkProvider>
+    <ClerkProvider
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
+      signInFallbackRedirectUrl="/dashboard"
+      signUpFallbackRedirectUrl="/dashboard"
+      appearance={{
+        variables: {
+          colorPrimary: "#1f6b4f",
+        },
+      }}
+    >
       <html lang="en">
         <body>
           <a className="skip-link" href="#main-content">
