@@ -21,6 +21,7 @@ Useful tools often sit unused while nearby neighbors buy the same equipment for 
 - Claim-before-delivery, idempotent activity, bounded retries for confirmed failures, and recent loan activity.
 - Accessible keyboard navigation, clear focus states, responsive layouts, reduced-motion support, and semantic forms.
 - Loading skeletons, actionable empty states, and publication confirmation notices.
+- Known lending validation errors are shown in forms; unexpected backend errors use a generic message.
 - Public privacy policy and terms pages linked from every page footer.
 - App-hosted sign-in and sign-up pages with same-origin OAuth callbacks.
 
@@ -56,7 +57,9 @@ flowchart LR
   Schedule -. terminal error .-> ErrorFlow
 ```
 
-Convex mutations enforce all ownership and role checks. A request approval and its overlap check run in one serializable mutation. Listing removal is a soft delete so loan and audit history remain intact. Native automation uses scheduled actions, a daily cron, and atomic delivery claims. Existing development deployments with an n8n webhook retain n8n mode unless `AUTOMATION_PROVIDER=convex` is set. The optional signed n8n boundary is documented in [ADR 0001](docs/adr/0001-signed-automation-boundary.md).
+Convex mutations enforce all ownership and role checks. A request approval and its overlap check run in one serializable mutation. Listing removal is a soft delete so loan and audit history remain intact. The public catalog, signed-in catalog, admin users, and admin loan history use indexed cursor pages capped at 20 source rows. Category and tool-name search run in Convex indexes; sorting applies to loaded cards. Approved reservation windows are stored on each tool and updated in the same transaction as approval or return, so catalog pages do not query loans per tool. Two one-time scheduled mutations invalidate an open catalog when an approved reservation starts or becomes overdue. Existing listings without a reservation snapshot use one bounded indexed compatibility read until backfilled. Native automation uses scheduled actions, a daily cron, and atomic delivery claims. Existing development deployments with an n8n webhook retain n8n mode unless `AUTOMATION_PROVIDER=convex` is set. The optional signed n8n boundary is documented in [ADR 0001](docs/adr/0001-signed-automation-boundary.md).
+
+The old catalog and admin-user query names remain available as bounded 20-item arrays during deployment. The updated UI calls their new paginated `*Page` counterparts. The old dashboard admin history also remains bounded to its latest 20 loans until the updated UI is deployed. This allows the Convex update, backfill, and Vercel update to run in that order without breaking the currently deployed client.
 
 ## Prerequisites
 
@@ -161,10 +164,11 @@ Generate secrets locally with `node -e "console.log(require('crypto').randomByte
 2. Select **Sign In to Lend or Borrow** to open `/sign-in` on the same site. New members can use `/sign-up`; both pages support Clerk's configured sign-in methods.
 3. Open **My Listings → List a Tool** to publish equipment. Enter an approximate neighborhood, not a residential address. Successful publication closes the form and shows a confirmation; a failed submission keeps the entered values for correction.
 4. Open **All Tools**, choose **Request to Borrow**, and submit an inclusive date range of up to 30 days.
-   Use search, category filters, and sorting to find a listing.
+   Search matches tool names; category filters apply server-side. **Load more tools** fetches the next page. Sorting rearranges loaded cards only.
 5. The owner handles it under **Incoming**. Approval is rejected if another approved loan overlaps.
 6. Either participant can mark an approved loan returned.
 7. Admins can remove any inactive listing and manage Trusted Lender status below the dashboard.
+   Admin neighbors and loan history load 20 records at a time.
 
 Routes:
 
@@ -180,7 +184,7 @@ Routes:
 ## Security & Data Minimization
 
 - Convex functions derive identity from verified Clerk JWTs; client-supplied owner IDs and roles are never trusted.
-- Admin membership comes from Clerk subject IDs in a server-only Convex environment variable, not editable profile metadata or email.
+- Admin membership is checked against Clerk subject IDs in a server-only Convex environment variable on each protected request, so removing an ID revokes privileges without waiting for account sync. It does not use editable profile metadata or email.
 - Public queries return only `_id`, name, and category. Notification payloads contain only recipient routing, tool name, dates, and status.
 - Cross-system messages use HMAC-SHA-256 over timestamp, method, path, and exact body. Receivers reject requests older than 5 minutes.
 - Reminder and notification effects have deterministic idempotency keys. Atomic claims block duplicate reminder delivery, and duplicate write-backs do not insert activity.
@@ -188,6 +192,7 @@ Routes:
 - User text is normalized and length-limited at the Convex boundary. Enumerations and IDs use Convex validators.
 - Security headers disable framing, MIME sniffing, sensitive browser permissions, and permissive referrer behavior.
 - Removed listings are retained as soft-deleted records to preserve loan history and audit context.
+- The reservation snapshot contains loan IDs and dates only on the server; catalog responses do not expose it.
 
 ## Testing & Quality Checks
 
@@ -258,10 +263,12 @@ Authentication is hosted by the app at `/sign-in` and `/sign-up`, with Clerk's o
 
    ```powershell
    npx convex deploy
+   npx convex run tools:backfillApprovedReservations '{}' --prod
    vercel deploy --prod
    ```
 
    Verify `/__clerk/v1/client`, public `/sign-in` and `/sign-up`, Google OAuth returning through a same-origin callback, a protected dashboard load and return after sign-in, one request, reminder activity, and `/api/health` over HTTPS. This checkout does not verify the live Clerk Dashboard or OAuth flow.
+   The backfill patches existing tool records in batches of 20 and schedules the remaining batches. Run it only after checking the production target and approving that data change. It is idempotent: tools with snapshots are skipped. Before backfill completes, legacy catalog pages use a single indexed read capped at 1,000 approved loans; reaching that cap fails visibly rather than showing incorrect availability.
 
 To retain n8n as the optional provider, set `AUTOMATION_PROVIDER=n8n`, `N8N_REQUEST_WEBHOOK_URL`, and `AUTOMATION_HMAC_SECRET` on that Convex deployment, plus the same HMAC secret on n8n. The daily native cron becomes a no-op in n8n mode. Existing development deployments with a webhook URL continue using n8n if `AUTOMATION_PROVIDER` is unset; their data and workflow IDs are unchanged. The exported n8n workflows and optional Compose files remain available for a separately hosted instance.
 
@@ -311,6 +318,9 @@ LendLoop/
 - Optional laptop-hosted n8n needs a public tunnel for hosted Convex to reach its webhook; native production does not.
 - Production workflow idempotency uses provider keys and Convex atomic reminder claims. An ambiguous email result still needs provider-log reconciliation before retry.
 - The repository has unit tests but no authenticated end-to-end test tenant.
+- Public pages may contain fewer than 20 visible tools when reserved listings occupy part of a source page; use **Load more tools** to continue. Name search uses Convex text search, so it matches indexed terms rather than arbitrary substrings or descriptions. Catalog sorting applies to loaded pages only.
+- Borrower/lender request history remains an indexed per-user complete read; it should be paginated before individual accounts accumulate large histories. Reservation snapshots grow with future approved loans, so unusually long reservation histories need a size policy. Production Convex usage and browser layouts still require live verification.
+- Unexpected page-query failures show a retry screen without exposing backend error details.
 
 ## License & Author
 

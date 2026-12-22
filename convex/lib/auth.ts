@@ -25,7 +25,11 @@ export async function requireUser(ctx: AuthContext): Promise<Doc<"users">> {
   const identity = await requireIdentity(ctx);
   const user = await findUserByIdentity(ctx.db, identity);
   if (!user) fail("FORBIDDEN", "Finish account setup before using LendLoop.");
-  return user;
+  return { ...user, role: isConfiguredAdmin(identity.subject) ? "admin" : "user" };
+}
+
+export function isConfiguredAdmin(subject: string): boolean {
+  return (process.env.ADMIN_USER_IDS ?? "").split(",").some((value) => value.trim() === subject);
 }
 
 export async function requireAdmin(ctx: AuthContext): Promise<Doc<"users">> {

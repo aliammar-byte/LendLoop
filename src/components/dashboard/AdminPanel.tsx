@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import { useState, useTransition } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -15,8 +15,11 @@ interface AdminUser {
   trustedLender: boolean;
 }
 
-export function AdminPanel({ allLoans }: { allLoans: Loan[] | undefined }) {
-  const users = useQuery(api.users.listForAdmin) as AdminUser[] | undefined;
+export function AdminPanel() {
+  const userPage = usePaginatedQuery(api.users.listForAdminPage, {}, { initialNumItems: 20 });
+  const loanPage = usePaginatedQuery(api.loans.adminHistory, {}, { initialNumItems: 20 });
+  const users = userPage.results as AdminUser[];
+  const allLoans = loanPage.results as Loan[];
   const setTrusted = useMutation(api.users.setTrustedLender);
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState("");
@@ -41,12 +44,14 @@ export function AdminPanel({ allLoans }: { allLoans: Loan[] | undefined }) {
         </div>
       </div>
       <h3>Trusted Lenders</h3>
-      {users === undefined ? (
-        <div className="skeleton-list" aria-label="Loading neighbors">
+      {userPage.status === "LoadingFirstPage" ? (
+        <div className="skeleton-list" role="status" aria-label="Loading neighbors">
           <span className="skeleton-card" />
         </div>
       ) : null}
-      {users?.length === 0 ? <p className="state-message">No neighbors have joined yet.</p> : null}
+      {userPage.status === "Exhausted" && users.length === 0 ? (
+        <p className="state-message">No neighbors have joined yet.</p>
+      ) : null}
       <ul className="admin-user-list">
         {users?.map((user) => (
           <li key={user._id}>
@@ -65,13 +70,27 @@ export function AdminPanel({ allLoans }: { allLoans: Loan[] | undefined }) {
           </li>
         ))}
       </ul>
+      {userPage.status !== "Exhausted" ? (
+        <button
+          className="button button-secondary"
+          type="button"
+          disabled={userPage.status !== "CanLoadMore"}
+          onClick={() => userPage.loadMore(20)}
+        >
+          {userPage.status === "LoadingMore" ? "Loading…" : "Load more neighbors"}
+        </button>
+      ) : null}
       <p className="form-error" aria-live="polite">
         {message}
       </p>
       <h3>All Loans</h3>
-      {allLoans === undefined ? <p className="state-message">Loading loan history…</p> : null}
-      {allLoans?.length === 0 ? <p className="state-message">No loans recorded yet.</p> : null}
-      {allLoans?.length ? (
+      {loanPage.status === "LoadingFirstPage" ? (
+        <p className="state-message">Loading loan history…</p>
+      ) : null}
+      {loanPage.status === "Exhausted" && allLoans.length === 0 ? (
+        <p className="state-message">No loans recorded yet.</p>
+      ) : null}
+      {allLoans.length ? (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="All loans table">
           <table>
             <thead>
@@ -84,7 +103,7 @@ export function AdminPanel({ allLoans }: { allLoans: Loan[] | undefined }) {
               </tr>
             </thead>
             <tbody>
-              {allLoans?.map((loan) => (
+              {allLoans.map((loan) => (
                 <tr key={loan._id}>
                   <td>{loan.toolName}</td>
                   <td>{loan.borrowerName}</td>
@@ -100,6 +119,16 @@ export function AdminPanel({ allLoans }: { allLoans: Loan[] | undefined }) {
             </tbody>
           </table>
         </div>
+      ) : null}
+      {loanPage.status !== "Exhausted" ? (
+        <button
+          className="button button-secondary"
+          type="button"
+          disabled={loanPage.status !== "CanLoadMore"}
+          onClick={() => loanPage.loadMore(20)}
+        >
+          {loanPage.status === "LoadingMore" ? "Loading…" : "Load more loans"}
+        </button>
       ) : null}
     </section>
   );

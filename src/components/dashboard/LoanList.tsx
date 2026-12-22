@@ -4,6 +4,7 @@ import { useMutation } from "convex/react";
 import { useState, useTransition } from "react";
 import { api } from "../../../convex/_generated/api";
 import { formatDate, formatRelativeDate } from "@/lib/labels";
+import { mutationErrorMessage } from "@/lib/mutationError";
 import type { CurrentUser, Loan } from "./types";
 
 export function LoanList({
@@ -24,7 +25,7 @@ export function LoanList({
         </div>
       </div>
       {loans === undefined ? (
-        <div className="skeleton-list" aria-label="Loading requests">
+        <div className="skeleton-list" role="status" aria-label="Loading requests">
           <span className="skeleton-card" />
           <span className="skeleton-card" />
         </div>
@@ -66,7 +67,7 @@ function LoanCard({
         if (action === "returned") await markReturned({ loanId: loan._id });
         else await respond({ loanId: loan._id, decision: action });
       } catch (caught) {
-        setError(caught instanceof Error ? caught.message : "The request could not be updated.");
+        setError(mutationErrorMessage(caught, "The request could not be updated. Try again."));
       }
     });
   }

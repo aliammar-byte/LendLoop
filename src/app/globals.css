@@ -201,6 +201,7 @@ h3 {
 }
 .hero-copy {
   max-width: 780px;
+  min-width: 0;
 }
 .eyebrow {
   margin-bottom: 1rem;
@@ -981,7 +982,7 @@ tbody tr:last-child td {
   }
   .hero {
     min-height: auto;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     padding: 4rem 0 6rem;
   }
   .hero-art {

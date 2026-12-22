@@ -9,7 +9,7 @@ import { api } from "../../../convex/_generated/api";
 import { AdminPanel } from "./AdminPanel";
 import { LoanList } from "./LoanList";
 import { ToolBoard } from "./ToolBoard";
-import type { CurrentUser, DashboardLoans, Tool } from "./types";
+import type { CurrentUser, DashboardLoans } from "./types";
 
 const TABS = ["tools", "listings", "requests", "incoming"] as const;
 
@@ -47,9 +47,7 @@ function DashboardReady({ current }: { current: CurrentUser }) {
   const params = useSearchParams();
   const rawTab = params.get("view") ?? "tools";
   const tab = TABS.includes(rawTab as (typeof TABS)[number]) ? rawTab : "tools";
-  const tools = useQuery(api.tools.listAuthenticated) as Tool[] | undefined;
   const loans = useQuery(api.loans.dashboard) as DashboardLoans | undefined;
-  const myListings = tools?.filter((tool) => tool.ownerId === current._id);
   const pendingIncoming = loans?.incoming.filter((loan) => loan.status === "pending").length;
   const activeBorrowing = loans?.myRequests.filter((loan) => loan.status === "approved").length;
 
@@ -67,15 +65,15 @@ function DashboardReady({ current }: { current: CurrentUser }) {
       </section>
 
       <div className="dashboard-metrics" aria-label="Your lending summary">
-        <Metric label="Your listings" value={myListings?.length} href="/dashboard?view=listings" />
         <Metric
-          label="Available to borrow"
-          value={
-            tools?.filter(
-              (tool) => tool.availability === "available" && tool.ownerId !== current._id,
-            ).length
-          }
-          href="/dashboard?view=tools"
+          label="My requests"
+          value={loans?.myRequests.length}
+          href="/dashboard?view=requests"
+        />
+        <Metric
+          label="Incoming requests"
+          value={loans?.incoming.length}
+          href="/dashboard?view=incoming"
         />
         <Metric
           label="Awaiting your reply"
@@ -92,15 +90,15 @@ function DashboardReady({ current }: { current: CurrentUser }) {
         <TabLink active={tab === "incoming"} href="/dashboard?view=incoming" label="Incoming" />
       </nav>
 
-      {tab === "tools" ? <ToolBoard current={current} tools={tools} mode="all" /> : null}
-      {tab === "listings" ? <ToolBoard current={current} tools={tools} mode="mine" /> : null}
+      {tab === "tools" ? <ToolBoard current={current} mode="all" /> : null}
+      {tab === "listings" ? <ToolBoard current={current} mode="mine" /> : null}
       {tab === "requests" ? (
         <LoanList current={current} loans={loans?.myRequests} kind="mine" />
       ) : null}
       {tab === "incoming" ? (
         <LoanList current={current} loans={loans?.incoming} kind="incoming" />
       ) : null}
-      {current.role === "admin" ? <AdminPanel allLoans={loans?.allLoans} /> : null}
+      {current.role === "admin" ? <AdminPanel /> : null}
     </div>
   );
 }

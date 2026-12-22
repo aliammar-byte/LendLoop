@@ -45,9 +45,23 @@ const schema = defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
     deletedAt: v.optional(v.number()),
+    approvedReservations: v.optional(
+      v.array(
+        v.object({ loanId: v.id("loanRequests"), startDate: v.number(), endDate: v.number() }),
+      ),
+    ),
+    availabilityTick: v.optional(v.number()),
   })
     .index("by_owner", ["ownerId"])
-    .index("by_category", ["category"]),
+    .index("by_category", ["category"])
+    .index("by_active", ["deletedAt"])
+    .index("by_active_category", ["deletedAt", "category"])
+    .index("by_owner_active", ["ownerId", "deletedAt"])
+    .index("by_owner_active_category", ["ownerId", "deletedAt", "category"])
+    .searchIndex("search_name", {
+      searchField: "name",
+      filterFields: ["deletedAt", "category", "ownerId"],
+    }),
 
   loanRequests: defineTable({
     toolId: v.id("tools"),
@@ -61,9 +75,12 @@ const schema = defineSchema({
     returnedAt: v.optional(v.number()),
   })
     .index("by_tool", ["toolId"])
+    .index("by_tool_status", ["toolId", "status"])
+    .index("by_tool_status_borrower", ["toolId", "status", "borrowerId"])
     .index("by_borrower", ["borrowerId"])
     .index("by_lender", ["lenderId"])
-    .index("by_status_end_date", ["status", "endDate"]),
+    .index("by_status_end_date", ["status", "endDate"])
+    .index("by_created_at", ["createdAt"]),
 
   automationActivity: defineTable({
     loanId: v.id("loanRequests"),

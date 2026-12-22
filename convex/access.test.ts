@@ -29,8 +29,12 @@ describe("Convex access control", () => {
       location: "  North Park  ",
     });
     expect(
-      (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
-        ?.location,
+      (
+        await owner.query(api.tools.listAuthenticatedPage, {
+          scope: "all",
+          paginationOpts: { cursor: null, numItems: 100 },
+        })
+      ).page.find((tool) => tool._id === toolId)?.location,
     ).toBe("North Park");
     await owner.mutation(api.tools.update, {
       toolId,
@@ -41,8 +45,12 @@ describe("Convex access control", () => {
       location: "Riverside",
     });
     expect(
-      (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
-        ?.location,
+      (
+        await owner.query(api.tools.listAuthenticatedPage, {
+          scope: "all",
+          paginationOpts: { cursor: null, numItems: 100 },
+        })
+      ).page.find((tool) => tool._id === toolId)?.location,
     ).toBe("Riverside");
     const legacyId = await t.run((ctx) =>
       ctx.db.insert("tools", {
@@ -56,8 +64,12 @@ describe("Convex access control", () => {
       }),
     );
     expect(
-      (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === legacyId)
-        ?.location,
+      (
+        await owner.query(api.tools.listAuthenticatedPage, {
+          scope: "all",
+          paginationOpts: { cursor: null, numItems: 100 },
+        })
+      ).page.find((tool) => tool._id === legacyId)?.location,
     ).toBeUndefined();
   });
   it("keeps owner data out of the public catalog", async () => {
@@ -75,13 +87,15 @@ describe("Convex access control", () => {
       location: "North Park",
     });
 
-    const tools = await t.query(api.tools.listPublicAvailable, {});
-    expect(tools).toHaveLength(1);
-    expect(tools[0]).toEqual(
+    const tools = await t.query(api.tools.listPublicPage, {
+      paginationOpts: { cursor: null, numItems: 100 },
+    });
+    expect(tools.page).toHaveLength(1);
+    expect(tools.page[0]).toEqual(
       expect.objectContaining({ name: "Cordless drill", category: "power-tools" }),
     );
-    expect(tools[0]).not.toHaveProperty("ownerId");
-    expect(tools[0]).not.toHaveProperty("description");
+    expect(tools.page[0]).not.toHaveProperty("ownerId");
+    expect(tools.page[0]).not.toHaveProperty("description");
   });
 
   it("blocks another user but permits an admin to remove a listing", async () => {
@@ -109,7 +123,43 @@ describe("Convex access control", () => {
       "You can only manage your own listings",
     );
     await expect(admin.mutation(api.tools.remove, { toolId })).resolves.toBeNull();
-    await expect(t.query(api.tools.listPublicAvailable, {})).resolves.toEqual([]);
+    await expect(
+      t.query(api.tools.listPublicPage, { paginationOpts: { cursor: null, numItems: 100 } }),
+    ).resolves.toMatchObject({ page: [] });
+  });
+
+  it("revokes admin access immediately when the server allowlist changes", async () => {
+    vi.stubEnv("ADMIN_USER_IDS", "admin-subject,super-subject");
+    const t = convexTest(schema, modules);
+    const admin = t.withIdentity({ subject: "admin-subject", tokenIdentifier: "test|admin" });
+    const superAdmin = t.withIdentity({ subject: "super-subject", tokenIdentifier: "test|super" });
+    const owner = t.withIdentity({ subject: "owner-subject", tokenIdentifier: "test|owner" });
+    await admin.mutation(api.users.syncCurrent, { name: "Board Admin" });
+    await superAdmin.mutation(api.users.syncCurrent, { name: "Second Admin" });
+    await owner.mutation(api.users.syncCurrent, { name: "Tool Owner" });
+    const toolId = await owner.mutation(api.tools.create, {
+      name: "Garden spade",
+      category: "garden",
+      condition: "good",
+      description: "A sturdy full-size garden spade.",
+      location: "Old Town",
+    });
+    expect((await admin.query(api.users.current, {}))?.role).toBe("admin");
+    vi.stubEnv("ADMIN_USER_IDS", "super-subject");
+    expect((await admin.query(api.users.current, {}))?.role).toBe("user");
+    expect(
+      (
+        await superAdmin.query(api.users.listForAdminPage, {
+          paginationOpts: { cursor: null, numItems: 100 },
+        })
+      ).page.find((user) => user.clerkUserId === "admin-subject")?.role,
+    ).toBe("user");
+    await expect(
+      admin.query(api.users.listForAdminPage, { paginationOpts: { cursor: null, numItems: 100 } }),
+    ).rejects.toThrow("Administrator access");
+    await expect(admin.mutation(api.tools.remove, { toolId })).rejects.toThrow(
+      "You can only manage your own listings",
+    );
   });
 
   it("limits decisions to the lender and rejects overlapping approvals", async () => {
@@ -154,26 +204,54 @@ describe("Convex access control", () => {
       owner.mutation(api.loans.respond, { loanId: secondLoan, decision: "approved" }),
     ).rejects.toThrow("already reserved");
     expect(
-      (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
-        ?.availability,
+      (
+        await owner.query(api.tools.listAuthenticatedPage, {
+          scope: "all",
+          paginationOpts: { cursor: null, numItems: 100 },
+        })
+      ).page.find((tool) => tool._id === toolId)?.availability,
     ).toBe("available");
-    expect((await t.query(api.tools.listPublicAvailable, {})).map((tool) => tool._id)).toContain(
-      toolId,
-    );
+    expect(
+      (
+        await t.query(api.tools.listPublicPage, {
+          paginationOpts: { cursor: null, numItems: 100 },
+        })
+      ).page.map((tool) => tool._id),
+    ).toContain(toolId);
     vi.useFakeTimers();
     try {
       vi.setSystemTime(startDate + 1_000);
       expect(
-        (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
-          ?.availability,
+        (
+          await owner.query(api.tools.listAuthenticatedPage, {
+            scope: "all",
+            paginationOpts: { cursor: null, numItems: 100 },
+          })
+        ).page.find((tool) => tool._id === toolId)?.availability,
       ).toBe("reserved");
-      expect(await t.query(api.tools.listPublicAvailable, {})).toEqual([]);
+      expect(
+        (
+          await t.query(api.tools.listPublicPage, {
+            paginationOpts: { cursor: null, numItems: 100 },
+          })
+        ).page,
+      ).toEqual([]);
       vi.setSystemTime(endDate + 1_000);
       expect(
-        (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
-          ?.availability,
+        (
+          await owner.query(api.tools.listAuthenticatedPage, {
+            scope: "all",
+            paginationOpts: { cursor: null, numItems: 100 },
+          })
+        ).page.find((tool) => tool._id === toolId)?.availability,
       ).toBe("overdue");
-      expect(await t.query(api.tools.listPublicAvailable, {})).toEqual([]);
+      expect(
+        (
+          await t.query(api.tools.listPublicPage, {
+            paginationOpts: { cursor: null, numItems: 100 },
+          })
+        ).page,
+      ).toEqual([]);
       expect((await firstBorrower.query(api.loans.dashboard, {})).myRequests[0]?.isOverdue).toBe(
         true,
       );
@@ -192,24 +270,40 @@ describe("Convex access control", () => {
       ).rejects.toThrow("Return the overdue loan");
       await firstBorrower.mutation(api.loans.markReturned, { loanId: firstLoan });
       expect(
-        (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
-          ?.availability,
+        (
+          await owner.query(api.tools.listAuthenticatedPage, {
+            scope: "all",
+            paginationOpts: { cursor: null, numItems: 100 },
+          })
+        ).page.find((tool) => tool._id === toolId)?.availability,
       ).toBe("available");
-      expect((await t.query(api.tools.listPublicAvailable, {})).map((tool) => tool._id)).toContain(
-        toolId,
-      );
+      expect(
+        (
+          await t.query(api.tools.listPublicPage, {
+            paginationOpts: { cursor: null, numItems: 100 },
+          })
+        ).page.map((tool) => tool._id),
+      ).toContain(toolId);
       expect((await firstBorrower.query(api.loans.dashboard, {})).myRequests[0]?.isOverdue).toBe(
         false,
       );
       await owner.mutation(api.loans.respond, { loanId: laterLoan, decision: "approved" });
       expect(
-        (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
-          ?.availability,
+        (
+          await owner.query(api.tools.listAuthenticatedPage, {
+            scope: "all",
+            paginationOpts: { cursor: null, numItems: 100 },
+          })
+        ).page.find((tool) => tool._id === toolId)?.availability,
       ).toBe("available");
       vi.setSystemTime(laterStart + 1_000);
       expect(
-        (await owner.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
-          ?.availability,
+        (
+          await owner.query(api.tools.listAuthenticatedPage, {
+            scope: "all",
+            paginationOpts: { cursor: null, numItems: 100 },
+          })
+        ).page.find((tool) => tool._id === toolId)?.availability,
       ).toBe("reserved");
     } finally {
       vi.useRealTimers();

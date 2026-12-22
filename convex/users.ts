@@ -1,7 +1,10 @@
 import { v } from "convex/values";
+import { paginationOptsValidator, type PaginationOptions } from "convex/server";
+import type { QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
-import { requireAdmin, requireIdentity, requireUser } from "./lib/auth";
+import { isConfiguredAdmin, requireAdmin, requireIdentity, requireUser } from "./lib/auth";
 import { cleanText } from "./lib/validation";
+import { boundedPage } from "./lib/pagination";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -20,18 +23,11 @@ export const syncCurrent = mutation({
     const email = args.email?.trim().toLowerCase();
     if (email && !EMAIL_PATTERN.test(email)) throw new Error("A valid email address is required.");
 
-    const adminIds = new Set(
-      (process.env.ADMIN_USER_IDS ?? "")
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean),
-    );
-
     if (existing) {
       await ctx.db.patch(existing._id, {
         name,
         email,
-        role: adminIds.has(identity.subject) ? "admin" : "user",
+        role: isConfiguredAdmin(identity.subject) ? "admin" : "user",
         updatedAt: now,
       });
       return existing._id;
@@ -42,7 +38,7 @@ export const syncCurrent = mutation({
       clerkUserId: identity.subject,
       name,
       email,
-      role: adminIds.has(identity.subject) ? "admin" : "user",
+      role: isConfiguredAdmin(identity.subject) ? "admin" : "user",
       trustedLender: false,
       updatedAt: now,
     });
@@ -54,21 +50,39 @@ export const current = query({
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
-    return ctx.db
+    const user = await ctx.db
       .query("users")
       .withIndex("by_token", (queryBuilder) =>
         queryBuilder.eq("tokenIdentifier", identity.tokenIdentifier),
       )
       .unique();
+    return user ? { ...user, role: isConfiguredAdmin(identity.subject) ? "admin" : "user" } : null;
   },
 });
 
+async function adminUsersPage(ctx: QueryCtx, paginationOpts: PaginationOptions) {
+  await requireAdmin(ctx);
+  const page = await ctx.db
+    .query("users")
+    .withIndex("by_clerk_user_id")
+    .paginate(boundedPage(paginationOpts));
+  return {
+    ...page,
+    page: page.page.map((user) => ({
+      ...user,
+      role: isConfiguredAdmin(user.clerkUserId) ? ("admin" as const) : ("user" as const),
+    })),
+  };
+}
+
 export const listForAdmin = query({
   args: {},
-  handler: async (ctx) => {
-    await requireAdmin(ctx);
-    return ctx.db.query("users").collect();
-  },
+  handler: async (ctx) => (await adminUsersPage(ctx, { cursor: null, numItems: 20 })).page,
+});
+
+export const listForAdminPage = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => adminUsersPage(ctx, args.paginationOpts),
 });
 
 export const setTrustedLender = mutation({

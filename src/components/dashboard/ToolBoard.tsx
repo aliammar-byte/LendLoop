@@ -1,10 +1,11 @@
 "use client";
 
-import { useMutation } from "convex/react";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import { ConvexError } from "convex/values";
+import { mutationErrorMessage } from "@/lib/mutationError";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { categoryLabel, conditionLabel } from "@/lib/labels";
@@ -22,45 +23,49 @@ const CATEGORIES = [
 type ToolCategory = Exclude<(typeof CATEGORIES)[number], "all">;
 type ToolCondition = "like-new" | "good" | "fair";
 
-export function ToolBoard({
-  current,
-  tools,
-  mode,
-}: {
-  current: CurrentUser;
-  tools: Tool[] | undefined;
-  mode: "all" | "mine";
-}) {
+export function ToolBoard({ current, mode }: { current: CurrentUser; mode: "all" | "mine" }) {
   const params = useSearchParams();
-  const selectedCategory = params.get("category") ?? "all";
+  const requestedCategory = params.get("category") ?? "all";
+  const selectedCategory = CATEGORIES.includes(requestedCategory as (typeof CATEGORIES)[number])
+    ? requestedCategory
+    : "all";
   const [editing, setEditing] = useState<Tool | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sort, setSort] = useState("newest");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  const {
+    results: tools,
+    status,
+    loadMore,
+  } = usePaginatedQuery(
+    api.tools.listAuthenticatedPage,
+    {
+      scope: mode,
+      category: selectedCategory === "all" ? undefined : (selectedCategory as ToolCategory),
+      search: debouncedSearch || undefined,
+    },
+    { initialNumItems: 12 },
+  );
   function closeForm() {
     setFormOpen(false);
     setEditing(null);
   }
-  const shownTools = (tools ?? [])
-    .filter(
-      (tool) =>
-        (mode === "all" || tool.ownerId === current._id) &&
-        (selectedCategory === "all" || tool.category === selectedCategory) &&
-        `${tool.name} ${tool.description} ${tool.location ?? ""}`
-          .toLocaleLowerCase()
-          .includes(search.trim().toLocaleLowerCase()),
-    )
-    .sort((left, right) => {
-      if (sort === "name") return left.name.localeCompare(right.name);
-      if (sort === "category")
-        return left.category.localeCompare(right.category) || left.name.localeCompare(right.name);
-      if (sort === "availability")
-        return (
-          left.availability.localeCompare(right.availability) || left.name.localeCompare(right.name)
-        );
-      return right._creationTime - left._creationTime;
-    });
+  const shownTools = ([...tools] as Tool[]).sort((left, right) => {
+    if (sort === "name") return left.name.localeCompare(right.name);
+    if (sort === "category")
+      return left.category.localeCompare(right.category) || left.name.localeCompare(right.name);
+    if (sort === "availability")
+      return (
+        left.availability.localeCompare(right.availability) || left.name.localeCompare(right.name)
+      );
+    return right._creationTime - left._creationTime;
+  });
 
   return (
     <section className="dashboard-content" aria-labelledby="tool-board-heading">
@@ -104,11 +109,11 @@ export function ToolBoard({
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search tools or neighborhoods"
+            placeholder="Search tool names"
           />
         </label>
         <label className="sort-field">
-          <span>Sort by</span>
+          <span>Sort loaded tools by</span>
           <select value={sort} onChange={(event) => setSort(event.target.value)}>
             <option value="newest">Newest</option>
             <option value="name">Name</option>
@@ -138,14 +143,20 @@ export function ToolBoard({
         })}
       </div>
 
-      {tools === undefined ? (
-        <div className="skeleton-grid" aria-label="Loading tools">
+      {search.trim() !== debouncedSearch ? (
+        <p className="state-message" role="status">
+          Updating search…
+        </p>
+      ) : null}
+
+      {status === "LoadingFirstPage" ? (
+        <div className="skeleton-grid" role="status" aria-label="Loading tools">
           <span className="skeleton-card" />
           <span className="skeleton-card" />
           <span className="skeleton-card" />
         </div>
       ) : null}
-      {tools !== undefined && shownTools.length === 0 ? (
+      {status !== "LoadingFirstPage" && shownTools.length === 0 ? (
         <p className="state-message">
           {search
             ? "No tools match your search. Try another term."
@@ -168,6 +179,16 @@ export function ToolBoard({
           />
         ))}
       </ul>
+      {status !== "Exhausted" ? (
+        <button
+          className="button button-secondary"
+          type="button"
+          disabled={status !== "CanLoadMore"}
+          onClick={() => loadMore(12)}
+        >
+          {status === "LoadingMore" ? "Loading…" : "Load more tools"}
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -418,9 +439,7 @@ function RequestForm({ toolId, available }: { toolId: Id<"tools">; available: bo
 }
 
 function messageFrom(error: unknown): string {
-  return error instanceof Error
-    ? error.message.replace(/^.*Uncaught ConvexError:\s*/, "")
-    : "Something went wrong. Try again.";
+  return mutationErrorMessage(error, "Something went wrong. Try again.");
 }
 
 function toolSaveMessage(error: unknown): string {

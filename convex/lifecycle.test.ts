@@ -60,7 +60,13 @@ describe("borrowing lifecycle", () => {
     await expect(borrower.mutation(api.loans.markReturned, { loanId: approvedId })).rejects.toThrow(
       "Only approved loans",
     );
-    expect(await t.query(api.tools.listPublicAvailable, {})).toHaveLength(1);
+    expect(
+      (
+        await t.query(api.tools.listPublicPage, {
+          paginationOpts: { cursor: null, numItems: 100 },
+        })
+      ).page,
+    ).toHaveLength(1);
   });
 
   it("preserves owner-only edits and admin-only moderation", async () => {
@@ -77,13 +83,27 @@ describe("borrowing lifecycle", () => {
     await expect(borrower.mutation(api.tools.remove, { toolId })).rejects.toThrow(
       "only manage your own",
     );
-    await expect(borrower.query(api.users.listForAdmin, {})).rejects.toThrow("Administrator");
+    await expect(
+      borrower.query(api.users.listForAdminPage, {
+        paginationOpts: { cursor: null, numItems: 100 },
+      }),
+    ).rejects.toThrow("Administrator");
     await lender.mutation(api.tools.update, input);
     expect(
-      (await lender.query(api.tools.listAuthenticated, {})).find((tool) => tool._id === toolId)
-        ?.location,
+      (
+        await lender.query(api.tools.listAuthenticatedPage, {
+          scope: "all",
+          paginationOpts: { cursor: null, numItems: 100 },
+        })
+      ).page.find((tool) => tool._id === toolId)?.location,
     ).toBe("Riverside");
     await lender.mutation(api.tools.remove, { toolId });
-    expect(await t.query(api.tools.listPublicAvailable, {})).toEqual([]);
+    expect(
+      (
+        await t.query(api.tools.listPublicPage, {
+          paginationOpts: { cursor: null, numItems: 100 },
+        })
+      ).page,
+    ).toEqual([]);
   });
 });
