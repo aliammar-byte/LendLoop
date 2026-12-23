@@ -4,12 +4,16 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AuthNavigation } from "@/components/AuthNavigation";
 import { ConvexClientProvider } from "./ConvexClientProvider";
+import { siteUrl } from "@/lib/seo";
 import "./globals.css";
-import "leaflet/dist/leaflet.css";
 
 export const metadata: Metadata = {
+  metadataBase: siteUrl,
   title: { default: "LendLoop", template: "%s · LendLoop" },
   description: "Borrow what you need. Lend what you don’t.",
+  verification: process.env.GOOGLE_SITE_VERIFICATION
+    ? { google: process.env.GOOGLE_SITE_VERIFICATION }
+    : undefined,
 };
 
 export const viewport: Viewport = { themeColor: "#f6f3ea", colorScheme: "light" };

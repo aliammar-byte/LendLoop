@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/LegalPage";
 import { supportEmail } from "@/lib/support";
+import { publicMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: "Privacy Policy",
-  description: "How LendLoop handles account, listing, lending, and notification information.",
-};
+export const metadata: Metadata = publicMetadata(
+  "/privacy",
+  "Privacy Policy | LendLoop",
+  "How LendLoop handles account, listing, location, lending, and notification information.",
+);
 
 export default function PrivacyPage() {
   return (

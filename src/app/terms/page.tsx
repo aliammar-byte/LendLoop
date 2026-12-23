@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage } from "@/components/LegalPage";
 import { supportEmail } from "@/lib/support";
+import { publicMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: "Terms of Service",
-  description: "Guidelines and responsibilities for using the LendLoop lending board.",
-};
+export const metadata: Metadata = publicMetadata(
+  "/terms",
+  "Terms of Service | LendLoop",
+  "Guidelines and responsibilities for lending and borrowing tools through LendLoop.",
+);
 
 export default function TermsPage() {
   return (

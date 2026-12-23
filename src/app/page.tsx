@@ -1,9 +1,44 @@
 import { HeroAuthCta } from "@/components/HeroAuthCta";
 import { PublicTools } from "@/components/PublicTools";
+import { publicMetadata, siteUrl } from "@/lib/seo";
+import { fetchQuery } from "convex/nextjs";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+
+export const metadata = publicMetadata(
+  "/",
+  "LendLoop | Borrow and Lend Tools Nearby",
+  "Find tools shared by neighbors, request borrowing dates, and lend equipment you already own with LendLoop.",
+);
+
+async function PublicCatalog() {
+  await connection();
+  let initialTools: { _id: Id<"tools">; name: string; category: string }[] = [];
+  try {
+    initialTools = await fetchQuery(api.tools.listPublicAvailable, {});
+  } catch {
+    // The client subscription can recover after a temporary catalog outage.
+  }
+  return <PublicTools initialTools={initialTools} />;
+}
 
 export default function HomePage() {
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            name: "LendLoop",
+            url: siteUrl.toString(),
+            description: "A neighborhood tool-lending board for sharing useful equipment.",
+          }),
+        }}
+      />
       <section className="hero section-shell">
         <div className="hero-copy">
           <p className="eyebrow">Your Neighborhood’s Shared Toolbox</p>
@@ -56,7 +91,17 @@ export default function HomePage() {
           </div>
           <p>Owner details stay private until you sign in.</p>
         </div>
-        <PublicTools />
+        <Suspense
+          fallback={
+            <div className="skeleton-grid" role="status" aria-label="Loading available tools">
+              <span className="skeleton-card" />
+              <span className="skeleton-card" />
+              <span className="skeleton-card" />
+            </div>
+          }
+        >
+          <PublicCatalog />
+        </Suspense>
       </section>
     </>
   );

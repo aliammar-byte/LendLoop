@@ -11,15 +11,15 @@ interface PublicTool {
   category: string;
 }
 
-export function PublicTools() {
+export function PublicTools({ initialTools }: { initialTools: PublicTool[] }) {
   const { results, status, loadMore } = usePaginatedQuery(
     api.tools.listPublicPage,
     {},
-    { initialNumItems: 12 },
+    { initialNumItems: 20 },
   );
-  const tools = results as PublicTool[];
+  const tools = status === "LoadingFirstPage" ? initialTools : (results as PublicTool[]);
 
-  if (status === "LoadingFirstPage") {
+  if (status === "LoadingFirstPage" && tools.length === 0) {
     return (
       <div className="skeleton-grid" role="status" aria-label="Loading available tools">
         <span className="skeleton-card" />

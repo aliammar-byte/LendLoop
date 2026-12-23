@@ -26,6 +26,7 @@ Useful tools often sit unused while nearby neighbors buy the same equipment for 
 - Known lending validation errors are shown in forms; unexpected backend errors use a generic message.
 - Public privacy policy and terms pages linked from every page footer.
 - App-hosted sign-in and sign-up pages with same-origin OAuth callbacks.
+- Public canonical metadata, branded social cards, structured website data, XML sitemap, and private-route indexing controls.
 
 ## Tech Stack
 
@@ -144,6 +145,7 @@ Copy `.env.example` to `.env.local`. Never commit the populated file.
 | `NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL` | Next.js      | Destination after sign-in without a return URL   | `/dashboard`                                       | Production  |
 | `NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL` | Next.js      | Destination after sign-up without a return URL   | `/dashboard`                                       | Production  |
 | `SUPPORT_EMAIL`                                   | Next.js      | Contact shown on public privacy and terms pages  | `pheonix666999@gmail.com`                          | No          |
+| `GOOGLE_SITE_VERIFICATION`                        | Next.js      | Optional Search Console HTML verification token  | Copy the token from Search Console                 | No          |
 | `CLERK_JWT_ISSUER_DOMAIN`                         | Convex       | Frontend API URL of the existing Clerk instance  | Copy from Clerk Convex integration                 | Yes         |
 | `ADMIN_USER_IDS`                                  | Convex       | Comma-separated Clerk subjects promoted to admin | `user_2abc...`                                     | No          |
 | `AUTOMATION_PROVIDER`                             | Convex       | `convex` or `n8n`; existing webhook implies n8n  | `convex`                                           | No          |
@@ -200,6 +202,14 @@ Routes:
 - Security headers disable framing, MIME sniffing, camera and microphone access, and permissive referrer behavior. Geolocation is restricted to this origin and requested only after a user clicks the location button.
 - Removed listings are retained as soft-deleted records to preserve loan history and audit context.
 - The reservation snapshot contains loan IDs and dates only on the server; catalog responses do not expose it.
+
+## Search Visibility
+
+The public home page, privacy policy, and terms page have distinct titles, descriptions, canonicals, and social metadata on the production hostname. The home page includes `WebSite` structured data and streams its first public catalog page from Convex into HTML; the client then continues with live pagination. The social image is generated at build time. Existing text-based hero art and system fonts avoid image downloads and font layout shifts. Leaflet styles and scripts load only with the authorized map component.
+
+`/sitemap.xml` lists only the three public pages. `/robots.txt` blocks API and Clerk proxy paths. Dashboard and authentication pages remain crawlable so bots can read their `noindex` metadata and `X-Robots-Tag` headers; Vercel preview deployments emit a site-wide `noindex` header. These directives do not replace authentication. The canonical hostname is `https://lendloop-community.vercel.app`; update `src/lib/seo.ts` if the public hostname changes.
+
+After deployment, add a **URL-prefix** property for `https://lendloop-community.vercel.app/` in Google Search Console. For HTML-tag verification, copy only the token content into the Production `GOOGLE_SITE_VERIFICATION` environment variable and redeploy; then complete verification in Search Console. Submit `https://lendloop-community.vercel.app/sitemap.xml` in the Sitemaps report and inspect the home page URL for indexing errors. A submitted sitemap does not guarantee indexing. Do not add the token to source control.
 
 ## Testing & Quality Checks
 
